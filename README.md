@@ -131,13 +131,15 @@ SERVER_HOST: 118.25.230.23
 SERVER_USER: root
 SERVER_PORT: "22"
 SERVER_DEPLOY_DIR: /opt/piaogen
+# 可选：若 CNB 仓库设为私有，需填入具备 registry-package-read 权限的个人访问令牌用于远程服务器拉取镜像
+# CNB_PULL_TOKEN: 你的CNB个人访问令牌
 SERVER_SSH_KEY: |
   -----BEGIN RSA PRIVATE KEY-----
   你的服务器私钥全文
   -----END RSA PRIVATE KEY-----
 ```
 
-> 流水线推送镜像与服务器拉取镜像均复用 CNB 构建内建变量 `CNB_DOCKER_REGISTRY`、`CNB_TOKEN_USER_NAME`、`CNB_TOKEN`，无需额外配置镜像仓库密码。
+> 流水线构建与推送镜像会自动复用 CNB 构建内建变量 `CNB_DOCKER_REGISTRY`、`CNB_TOKEN_USER_NAME`、`CNB_TOKEN`；公开仓库在远端服务器可直接拉取镜像，若切换为私有仓库，在 `piaogen-deploy.yml` 补充 `CNB_PULL_TOKEN`（勾选 `registry-package-read` 权限）即可。
 
 ### 2. 轻量服务器首次初始化
 

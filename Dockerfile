@@ -1,6 +1,14 @@
 FROM node:22-bookworm-slim AS base
+ARG APT_MIRROR=
 ENV TZ=Asia/Shanghai
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata ca-certificates \
+RUN if [ -n "$APT_MIRROR" ]; then \
+    for f in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list; do \
+      if [ -f "$f" ]; then \
+        sed -i -E "s|https?://(deb|security)[.]debian[.]org|${APT_MIRROR}|g" "$f"; \
+      fi; \
+    done; \
+  fi \
+  && apt-get update && apt-get install -y --no-install-recommends tzdata ca-certificates \
   && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
   && rm -rf /var/lib/apt/lists/*
 

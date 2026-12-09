@@ -8,19 +8,38 @@
         - name: build and push image
           script: |
             set -eu
+            export DOCKER_BUILDKIT=1
             IMAGE_REPO="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
             IMAGE_TAG="${CNB_BRANCH}"
             IMAGE_REF="${IMAGE_REPO}:${IMAGE_TAG}"
+            DEPS_CACHE="${IMAGE_REPO}:deps-cache"
 
             docker login -u "${CNB_TOKEN_USER_NAME}" -p "${CNB_TOKEN}" "${CNB_DOCKER_REGISTRY}"
+            docker pull "${DEPS_CACHE}" || true
             docker pull "${IMAGE_REPO}:latest" || true
+
             docker build \
               --platform linux/amd64 \
-              --build-arg NPM_REGISTRY=https://registry.npmmirror.com \
+              --target deps \
+              --build-arg BUILDKIT_INLINE_CACHE=1 \
+              --build-arg APT_MIRROR=http://mirrors.cloud.tencent.com \
+              --build-arg NPM_REGISTRY=https://mirrors.cloud.tencent.com/npm/ \
+              --cache-from "${DEPS_CACHE}" \
+              -t "${DEPS_CACHE}" \
+              .
+
+            docker build \
+              --platform linux/amd64 \
+              --build-arg BUILDKIT_INLINE_CACHE=1 \
+              --build-arg APT_MIRROR=http://mirrors.cloud.tencent.com \
+              --build-arg NPM_REGISTRY=https://mirrors.cloud.tencent.com/npm/ \
+              --cache-from "${DEPS_CACHE}" \
               --cache-from "${IMAGE_REPO}:latest" \
               -t "${IMAGE_REF}" \
               -t "${IMAGE_REPO}:latest" \
               .
+
+            docker push "${DEPS_CACHE}"
             docker push "${IMAGE_REF}"
             docker push "${IMAGE_REPO}:latest"
         - name: deploy via ssh
@@ -50,7 +69,7 @@
             scp -i ~/.ssh/id_deploy -P "${SSH_PORT}" -o StrictHostKeyChecking=yes docker-compose.prod.yml "${SERVER_USER}@${SERVER_HOST}:${DEPLOY_DIR}/docker-compose.prod.yml"
 
             ssh ${SSH_OPTS} "${SERVER_USER}@${SERVER_HOST}" \
-              "CNB_DOCKER_REGISTRY='${CNB_DOCKER_REGISTRY}' CNB_TOKEN_USER_NAME='${CNB_TOKEN_USER_NAME}' CNB_TOKEN='${CNB_TOKEN}' IMAGE_REF='${IMAGE_REF}' DEPLOY_DIR='${DEPLOY_DIR}' bash -s" <<'EOF'
+              "CNB_DOCKER_REGISTRY='${CNB_DOCKER_REGISTRY}' CNB_TOKEN_USER_NAME='${CNB_TOKEN_USER_NAME}' CNB_TOKEN='${CNB_TOKEN}' CNB_PULL_TOKEN='${CNB_PULL_TOKEN:-}' IMAGE_REF='${IMAGE_REF}' DEPLOY_DIR='${DEPLOY_DIR}' bash -s" <<'EOF'
             set -euo pipefail
             mkdir -p "${DEPLOY_DIR}/data"
             cd "${DEPLOY_DIR}"
@@ -69,11 +88,22 @@
               exit 1
             fi
 
-            echo "${CNB_TOKEN}" | docker login -u "${CNB_TOKEN_USER_NAME}" --password-stdin "${CNB_DOCKER_REGISTRY}"
-            trap 'docker logout "${CNB_DOCKER_REGISTRY}" >/dev/null 2>&1 || true' EXIT
+            if [ -n "${CNB_PULL_TOKEN:-}" ]; then
+              echo "${CNB_PULL_TOKEN}" | docker login -u "cnb" --password-stdin "${CNB_DOCKER_REGISTRY}"
+              trap 'docker logout "${CNB_DOCKER_REGISTRY}" >/dev/null 2>&1 || true' EXIT
+            elif [ -n "${CNB_TOKEN:-}" ]; then
+              if echo "${CNB_TOKEN}" | docker login -u "${CNB_TOKEN_USER_NAME}" --password-stdin "${CNB_DOCKER_REGISTRY}" >/dev/null 2>&1; then
+                trap 'docker logout "${CNB_DOCKER_REGISTRY}" >/dev/null 2>&1 || true' EXIT
+              else
+                echo "Info: remote docker login with CI CNB_TOKEN not accepted; proceeding with direct pull..."
+              fi
+            fi
 
             export PIAOGEN_IMAGE="${IMAGE_REF}"
-            $COMPOSE_CMD -f docker-compose.prod.yml pull
+            if ! $COMPOSE_CMD -f docker-compose.prod.yml pull; then
+              echo "ERROR: Failed to pull ${IMAGE_REF}. If this CNB repository is private, add CNB_PULL_TOKEN (with registry-package-read) to piaogen-deploy.yml."
+              exit 1
+            fi
             $COMPOSE_CMD -f docker-compose.prod.yml up -d --remove-orphans
             docker image prune -f >/dev/null 2>&1 || true
 
