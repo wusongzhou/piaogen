@@ -88,7 +88,7 @@ docker compose logs -f
 SQLite 数据库文件会持久化保存在宿主机的 `./data/bills.db`，升级镜像或重启容器不会丢失账单数据。
 
 ### 3. （推荐）配置 Nginx HTTPS 反向代理
-在腾讯云轻量服务器控制台防火墙放行 `80`/`443` 端口（建议不要直接暴露 `3000` 端口给公网，仅通过 Nginx 反代）：
+在腾讯云轻量服务器控制台防火墙放行 `80`/`443` 端口（建议不要直接暴露 `53000` 端口给公网，仅通过 Nginx 反代）：
 
 ```nginx
 server {
@@ -99,7 +99,7 @@ server {
     ssl_certificate_key /path/to/privkey.pem;
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:53000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -115,3 +115,58 @@ server {
 ```
 
 配置 HTTPS 后，可在 `.env` 中将 `COOKIE_SECURE=true` 并执行 `docker compose up -d` 重启生效。
+
+---
+
+## 四、通过 GitHub Actions + 腾讯云 TCR 自动构建与部署
+
+仓库已包含 [.github/workflows/release.yml](.github/workflows/release.yml) 与 [docker-compose.prod.yml](docker-compose.prod.yml)，推送 `v*` 标签后会自动完成 `linux/amd64` 镜像构建、推送腾讯云 TCR 并 SSH 登录轻量服务器重启容器（保留 `./data` 中的 SQLite 账单与驱虫记录）。
+
+### 1. 在 GitHub 仓库配置 Secrets
+
+打开仓库 **Settings → Secrets and variables → Actions → New repository secret**，添加以下变量：
+
+| Secret 名称 | 必填 | 说明 |
+|---|---|---|
+| `TCR_NAMESPACE` | 是 | 腾讯云 TCR 个人版命名空间名称 |
+| `TCR_USERNAME` | 是 | 腾讯云 TCR 访问账号（个人版一般为腾讯云账号 ID 或绑定的用户名） |
+| `TCR_PASSWORD` | 是 | 腾讯云 TCR 长期访问凭证密码（在 TCR 控制台「访问凭证」生成） |
+| `TCR_REGISTRY` | 否 | 镜像仓库域名，默认 `ccr.ccs.tencentyun.com`（若用企业版/其他地域可填写对应域名） |
+| `TCR_IMAGE_NAME` | 否 | 镜像名称，默认 `piaogen` |
+| `SERVER_HOST` | 是 | 腾讯云轻量服务器公网 IP |
+| `SERVER_USER` | 是 | SSH 登录用户名（如 `root`、`ubuntu` 或 `lighthouse`） |
+| `SERVER_SSH_KEY` | 二选一 | SSH 私钥全文（推荐，需先把公钥写入服务器 `~/.ssh/authorized_keys`） |
+| `SERVER_PASSWORD` | 二选一 | SSH 登录密码（若不使用私钥登录可填此项） |
+| `SERVER_PORT` | 否 | SSH 端口，默认 `22` |
+| `SERVER_DEPLOY_DIR` | 否 | 服务器部署目录，默认 `/opt/piaogen` |
+
+### 2. 轻量服务器首次初始化
+
+只需做一次（确保服务器已安装 Docker 与 Docker Compose）：
+
+```bash
+sudo mkdir -p /opt/piaogen/data
+sudo chown -R $USER:$USER /opt/piaogen
+vim /opt/piaogen/.env
+```
+
+在 `/opt/piaogen/.env` 中写入生产配置：
+
+```env
+CODEBUDDY_API_KEY=你的CodeBuddy_Key
+QQ_EMAIL=你的邮箱@qq.com
+QQ_IMAP_AUTH_CODE=你的16位IMAP授权码
+APP_ACCESS_PASSWORD=请设置一个强访问密码
+COOKIE_SECURE=true
+# 可选：宿主机默认端口 53000；若本机使用 Nginx 反代并希望仅监听本地回环地址，可取消下一行注释
+# PIAOGEN_BIND_HOST=127.0.0.1
+```
+
+### 3. 日常打标签发版
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+推送标签后，GitHub Actions 会自动构建镜像、推送 `<命名空间>/piaogen:v1.0.0` 与 `:latest` 至腾讯云 TCR，并 SSH 登录轻量服务器拉取重启与检验 `/api/health`。也可在 GitHub 网页端 **Actions → Build & Deploy to Tencent Cloud Lighthouse → Run workflow** 手动触发。
