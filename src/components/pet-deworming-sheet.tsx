@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import {
   Calendar,
   Check,
@@ -11,11 +11,11 @@ import {
   Scale,
   Trash2,
 } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { message } from "@/components/ui/message";
 import {
   Sheet,
   SheetContent,
@@ -152,7 +152,6 @@ export function PetDewormingSheet({
   const [note, setNote] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -198,14 +197,13 @@ export function PetDewormingSheet({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
-    setError(null);
     setSavedNotice(false);
     setSubmitting(true);
 
     try {
       const parsedWeight = weightKg.trim() ? Number(weightKg.trim()) : null;
       if (parsedWeight !== null && Number.isNaN(parsedWeight)) {
-        setError("体重请输入有效数字");
+        message.error("体重请输入有效数字");
         setSubmitting(false);
         return;
       }
@@ -224,7 +222,7 @@ export function PetDewormingSheet({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "保存驱虫记录失败");
+        message.error(data.error || "保存驱虫记录失败");
         return;
       }
 
@@ -240,9 +238,10 @@ export function PetDewormingSheet({
       setWeightKg("");
       setNote("");
       setSavedNotice(true);
+      message.success("已记录妞妞本次驱虫");
       window.setTimeout(() => setSavedNotice(false), 2000);
     } catch {
-      setError("网络请求失败，请稍后重试");
+      message.error("网络请求失败，请稍后重试");
     } finally {
       setSubmitting(false);
     }
@@ -254,14 +253,13 @@ export function PetDewormingSheet({
       return;
     }
     setDeletingId(id);
-    setError(null);
     try {
       const res = await fetch(`/api/pet/deworming/${id}`, {
         method: "DELETE",
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "删除记录失败");
+        message.error(data.error || "删除记录失败");
         return;
       }
       if (data.summary) {
@@ -272,8 +270,9 @@ export function PetDewormingSheet({
         setRecords(data.records);
       }
       setConfirmDeleteId(null);
+      message.success("已删除该条驱虫记录");
     } catch {
-      setError("删除请求失败");
+      message.error("删除请求失败");
     } finally {
       setDeletingId(null);
     }
@@ -485,22 +484,6 @@ export function PetDewormingSheet({
                 />
               </div>
             </div>
-
-            <AnimatePresence initial={false}>
-              {error && (
-                <motion.div
-                  key={error}
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
-                >
-                  <Alert variant="destructive" className="py-2">
-                    <AlertDescription className="text-xs">{error}</AlertDescription>
-                  </Alert>
-                </motion.div>
-              )}
-            </AnimatePresence>
 
             <Button
               type="submit"

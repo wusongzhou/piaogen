@@ -4,6 +4,9 @@ import { isAuthEnabled, SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/au
 
 const PUBLIC_PATHS = new Set([
   "/login",
+  "/icon.svg",
+  "/apple-icon.png",
+  "/pack-cover.jpg",
   "/api/health",
   "/api/auth/login",
   "/api/auth/verify-2fa",
@@ -41,5 +44,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon\\.png|pack-cover\\.jpg).*)",
+  ],
 };

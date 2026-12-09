@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Source_Serif_4 } from "next/font/google";
 import { MotionProvider } from "@/components/motion-primitives";
 import { RouteCurtainHost } from "@/components/login-curtains";
+import { MessageHost } from "@/components/ui/message";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -45,6 +46,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-background text-foreground overflow-x-clip">
         <MotionProvider>
           {children}
+          <MessageHost />
           <RouteCurtainHost />
         </MotionProvider>
       </body>

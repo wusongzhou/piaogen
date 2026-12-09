@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import {
   AlertTriangle,
   Bot,
@@ -57,6 +57,7 @@ import {
 } from "@/components/motion-primitives";
 import { PageHeader } from "@/components/page-header";
 import { formatChinaDateTime } from "@/lib/time";
+import { message } from "@/components/ui/message";
 import type {
   AiUsageOverview,
   AppSettings,
@@ -82,6 +83,18 @@ interface LogLine {
 }
 
 const DEFAULT_MODEL_SENTINEL = "__sdk_default__";
+
+const BASE_SYNC_DAY_OPTIONS = [1, 3, 7, 30, 90, 365] as const;
+
+const CRON_PRESETS = [
+  { value: "30 16 * * *", label: "每天 16:30" },
+  { value: "0 17 * * *", label: "每天 17:00" },
+  { value: "30 17 * * *", label: "每天 17:30" },
+  { value: "0 18 * * *", label: "每天 18:00" },
+  { value: "0 20 * * *", label: "每天 20:00" },
+  { value: "0 17,21 * * *", label: "下午5点 & 晚9点" },
+  { value: "0 9 * * *", label: "每天 09:00" },
+] as const;
 
 function formatTokens(n: number): string {
   return Math.round(n).toLocaleString("zh-CN");
@@ -149,6 +162,7 @@ export function SettingsTab({
   } | null>(null);
   const logSeq = useRef(1);
   const lastAutoKey = useRef(autoTriggerKey);
+  const daysDirtyRef = useRef(false);
 
   // Settings & AI models state
   const [settings, setSettings] = useState<AppSettings>({
@@ -163,13 +177,13 @@ export function SettingsTab({
   const [env, setEnv] = useState<EnvReadiness | null>(initialEnv);
   const [cronActive, setCronActive] = useState(false);
   const [loadingSettings, setLoadingSettings] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [savingCron, setSavingCron] = useState(false);
+  const [savingMail, setSavingMail] = useState(false);
   const [savingModels, setSavingModels] = useState(false);
   const [aiUsage, setAiUsage] = useState<AiUsageOverview | null>(null);
   const [availableModels, setAvailableModels] = useState<CodebuddyModelOption[]>([]);
   const [sdkDefaultModel, setSdkDefaultModel] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
-  const [modelError, setModelError] = useState<string | null>(null);
   const [totpStatus, setTotpStatus] = useState<{
     enabled: boolean;
     source: "env" | "db" | "none";
@@ -189,12 +203,7 @@ export function SettingsTab({
   const [totpManageCode, setTotpManageCode] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [totpBusy, setTotpBusy] = useState(false);
-  const [totpError, setTotpError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{
-    type: "ok" | "err";
-    text: string;
-  } | null>(null);
 
   const loadAllState = useCallback(async () => {
     try {
@@ -214,7 +223,12 @@ export function SettingsTab({
 
       if (settingsRes.ok) {
         const settingsData = await settingsRes.json();
-        if (settingsData.settings) setSettings(settingsData.settings);
+        if (settingsData.settings) {
+          setSettings(settingsData.settings);
+          if (!daysDirtyRef.current && settingsData.settings.default_sync_days) {
+            setDays(String(settingsData.settings.default_sync_days));
+          }
+        }
         if (settingsData.env) setEnv(settingsData.env);
         if (settingsData.cron) setCronActive(Boolean(settingsData.cron.active));
         if (settingsData.aiUsage) setAiUsage(settingsData.aiUsage);
@@ -303,10 +317,14 @@ export function SettingsTab({
                 "done",
                 `同步完成！共处理 ${evt.emailsSynced} 封邮件，提取 ${evt.transactionsSaved} 笔交易${usageStr}`
               );
+              message.success(
+                `同步完成：处理 ${evt.emailsSynced} 封邮件，提取 ${evt.transactionsSaved} 笔交易`
+              );
               await loadAllState();
               onDataMutated();
             } else if (evt.type === "error") {
               appendLog("error", evt.message);
+              message.error(evt.message);
             }
           } catch {
             // ignore malformed sse frame
@@ -346,14 +364,18 @@ export function SettingsTab({
               : ""
           }。`,
         });
+        message.success("QQ 邮箱 IMAP 连接正常");
       } else {
+        const errMsg = data.error || "连接测试失败";
         setImapTestResult({
           ok: false,
-          message: data.error || "连接测试失败",
+          message: errMsg,
         });
+        message.error(errMsg);
       }
     } catch {
       setImapTestResult({ ok: false, message: "测试请求失败，请检查服务端状态" });
+      message.error("测试请求失败，请检查服务端状态");
     } finally {
       setTestingImap(false);
     }
@@ -361,20 +383,21 @@ export function SettingsTab({
 
   async function handleFetchModels(forceRefresh = false) {
     setLoadingModels(true);
-    setModelError(null);
     try {
       const res = await fetch(
         `/api/ai/models${forceRefresh ? "?refresh=1" : ""}`
       );
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setModelError(data.error || "获取模型列表失败");
+        message.error(data.error || "获取模型列表失败");
         return;
       }
+      const nextModels = data.models ?? [];
       setSdkDefaultModel(data.defaultModel ?? null);
-      setAvailableModels(data.models ?? []);
+      setAvailableModels(nextModels);
+      message.success(`已拉取 ${nextModels.length} 个可用模型`);
     } catch {
-      setModelError("请求模型列表失败，请检查服务端状态");
+      message.error("请求模型列表失败，请检查服务端状态");
     } finally {
       setLoadingModels(false);
     }
@@ -382,7 +405,6 @@ export function SettingsTab({
 
   async function handleSaveModels() {
     setSavingModels(true);
-    setFeedback(null);
     try {
       const res = await fetch("/api/settings", {
         method: "PUT",
@@ -394,39 +416,83 @@ export function SettingsTab({
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback({ type: "err", text: data.error || "保存模型配置失败" });
+        message.error(data.error || "保存模型配置失败");
         return;
       }
       if (data.settings) setSettings(data.settings);
-      setFeedback({ type: "ok", text: "AI 模型配置已保存，下次同步或对话时生效。" });
+      message.success("AI 模型配置已保存，下次同步或对话时生效");
     } catch {
-      setFeedback({ type: "err", text: "保存模型配置请求失败" });
+      message.error("保存模型配置请求失败");
     } finally {
       setSavingModels(false);
     }
   }
 
-  async function handleSaveSettings() {
-    setSaving(true);
-    setFeedback(null);
+  async function handleSaveCronSettings() {
+    const parsedDays = Number(settings.default_sync_days.trim());
+    if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 365) {
+      message.error("默认回溯天数必须为 1 到 365 之间的整数");
+      return;
+    }
+    if (!settings.cron_expression.trim()) {
+      message.error("Cron 表达式不能为空");
+      return;
+    }
+
+    setSavingCron(true);
     try {
       const res = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({
+          cron_enabled: settings.cron_enabled,
+          cron_expression: settings.cron_expression.trim(),
+          default_sync_days: String(parsedDays),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback({ type: "err", text: data.error || "保存失败" });
+        message.error(data.error || "保存定时同步规则失败");
+        return;
+      }
+      if (data.settings) {
+        setSettings(data.settings);
+        if (data.settings.default_sync_days) {
+          daysDirtyRef.current = false;
+          setDays(String(data.settings.default_sync_days));
+        }
+      }
+      if (data.cron) setCronActive(Boolean(data.cron.active));
+      message.success(`定时同步规则已保存（默认回溯 ${parsedDays} 天）`);
+    } catch {
+      message.error("保存请求失败，请检查网络连接");
+    } finally {
+      setSavingCron(false);
+    }
+  }
+
+  async function handleSaveMailSettings() {
+    setSavingMail(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mail_sender: settings.mail_sender.trim(),
+          mail_subject: settings.mail_subject.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        message.error(data.error || "保存邮件匹配规则失败");
         return;
       }
       if (data.settings) setSettings(data.settings);
-      if (data.cron) setCronActive(Boolean(data.cron.active));
-      setFeedback({ type: "ok", text: "配置已保存，定时任务已即时生效。" });
+      message.success("邮件匹配规则已保存");
     } catch {
-      setFeedback({ type: "err", text: "保存请求失败" });
+      message.error("保存请求失败，请检查网络连接");
     } finally {
-      setSaving(false);
+      setSavingMail(false);
     }
   }
 
@@ -434,21 +500,21 @@ export function SettingsTab({
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(label);
+      message.success("已复制到剪贴板");
       setTimeout(() => setCopiedKey((k) => (k === label ? null : k)), 1800);
     } catch {
-      // ignore clipboard permission errors
+      message.error("复制失败，请手动复制");
     }
   }
 
   async function handleStartTotpSetup() {
     setTotpBusy(true);
-    setTotpError(null);
     setRecoveryCodes(null);
     try {
       const res = await fetch("/api/auth/2fa/setup", { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
-        setTotpError(data.error || "生成绑定二维码失败");
+        message.error(data.error || "生成绑定二维码失败");
         return;
       }
       setTotpSetup({
@@ -457,8 +523,9 @@ export function SettingsTab({
         otpauthUrl: data.otpauthUrl,
       });
       setTotpConfirmCode("");
+      message.info("请使用手机验证器扫描二维码完成绑定");
     } catch {
-      setTotpError("请求失败，请检查服务端状态");
+      message.error("请求失败，请检查服务端状态");
     } finally {
       setTotpBusy(false);
     }
@@ -467,7 +534,6 @@ export function SettingsTab({
   async function handleConfirmEnableTotp(e: React.FormEvent) {
     e.preventDefault();
     setTotpBusy(true);
-    setTotpError(null);
     try {
       const res = await fetch("/api/auth/2fa/enable", {
         method: "POST",
@@ -476,16 +542,16 @@ export function SettingsTab({
       });
       const data = await res.json();
       if (!res.ok) {
-        setTotpError(data.error || "验证失败");
+        message.error(data.error || "验证失败");
         return;
       }
       setTotpSetup(null);
       setTotpConfirmCode("");
       setRecoveryCodes(data.recoveryCodes ?? []);
-      setFeedback({ type: "ok", text: "两步验证（TOTP）已成功开启，请妥善保存备用恢复码。" });
+      message.success("两步验证（TOTP）已开启，请妥善保存备用恢复码");
       await loadAllState();
     } catch {
-      setTotpError("启用请求失败，请重试");
+      message.error("启用请求失败，请重试");
     } finally {
       setTotpBusy(false);
     }
@@ -495,7 +561,6 @@ export function SettingsTab({
     e.preventDefault();
     if (totpActionMode === "none") return;
     setTotpBusy(true);
-    setTotpError(null);
     try {
       const endpoint =
         totpActionMode === "regenerate"
@@ -508,21 +573,21 @@ export function SettingsTab({
       });
       const data = await res.json();
       if (!res.ok) {
-        setTotpError(data.error || "操作失败");
+        message.error(data.error || "操作失败");
         return;
       }
       if (totpActionMode === "regenerate") {
         setRecoveryCodes(data.recoveryCodes ?? []);
-        setFeedback({ type: "ok", text: "已重新生成 8 个一次性备用恢复码，旧恢复码已作废。" });
+        message.success("已重新生成 8 个一次性备用恢复码，旧恢复码已作废");
       } else {
         setRecoveryCodes(null);
-        setFeedback({ type: "ok", text: "已关闭两步验证。" });
+        message.success("已关闭两步验证");
       }
       setTotpActionMode("none");
       setTotpManageCode("");
       await loadAllState();
     } catch {
-      setTotpError("请求失败，请稍后重试");
+      message.error("请求失败，请稍后重试");
     } finally {
       setTotpBusy(false);
     }
@@ -558,40 +623,22 @@ export function SettingsTab({
     return Array.from(map.values());
   })();
 
+  const syncDayOptions = Array.from(
+    new Set(
+      [
+        ...BASE_SYNC_DAY_OPTIONS,
+        Number(settings.default_sync_days),
+        Number(days),
+      ].filter((n) => Number.isInteger(n) && n >= 1 && n <= 365)
+    )
+  ).sort((a, b) => a - b);
+
   return (
     <div className="space-y-14 sm:space-y-16">
       <PageHeader
         eyebrow="设置"
         title="同步、模型与规则"
       />
-
-      <AnimatePresence initial={false}>
-        {feedback && (
-          <motion.div
-            key={feedback.text}
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
-          >
-            <Alert
-              variant={feedback.type === "err" ? "destructive" : "default"}
-              className={
-                feedback.type === "ok"
-                  ? "border-[#D2DFCA] bg-sage-soft text-sage"
-                  : undefined
-              }
-            >
-              <CheckCircle2 className="size-4" />
-              <AlertDescription
-                className={feedback.type === "ok" ? "text-sage" : undefined}
-              >
-                {feedback.text}
-              </AlertDescription>
-            </Alert>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* 1. Sync & Connectors */}
       <Section
@@ -689,17 +736,21 @@ export function SettingsTab({
                   <div className="flex items-center justify-between gap-3 sm:justify-start">
                     <Select
                       value={days}
-                      onValueChange={setDays}
+                      onValueChange={(v) => {
+                        daysDirtyRef.current = true;
+                        setDays(v);
+                      }}
                       disabled={syncing}
                     >
                       <SelectTrigger className="w-[140px] rounded-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="7">回溯近 7 天</SelectItem>
-                        <SelectItem value="30">回溯近 30 天</SelectItem>
-                        <SelectItem value="90">回溯近 90 天</SelectItem>
-                        <SelectItem value="365">回溯近 365 天</SelectItem>
+                        {syncDayOptions.map((d) => (
+                          <SelectItem key={d} value={String(d)}>
+                            回溯近 {d} 天
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
 
@@ -1230,13 +1281,6 @@ export function SettingsTab({
             </div>
           </div>
 
-          {modelError && (
-            <Alert variant="destructive">
-              <XCircle className="size-4" />
-              <AlertDescription>{modelError}</AlertDescription>
-            </Alert>
-          )}
-
           {/* Model picker card */}
           <Card>
             <CardHeader>
@@ -1521,7 +1565,13 @@ export function SettingsTab({
                     className="font-mono"
                   />
                   <Select
-                    value={settings.cron_expression}
+                    value={
+                      CRON_PRESETS.some(
+                        (p) => p.value === settings.cron_expression
+                      )
+                        ? settings.cron_expression
+                        : ""
+                    }
                     onValueChange={(v) =>
                       setSettings((prev) => ({ ...prev, cron_expression: v }))
                     }
@@ -1530,12 +1580,11 @@ export function SettingsTab({
                       <SelectValue placeholder="常用预设" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="30 16 * * *">每天 16:30</SelectItem>
-                      <SelectItem value="0 17 * * *">每天 17:00</SelectItem>
-                      <SelectItem value="30 17 * * *">每天 17:30</SelectItem>
-                      <SelectItem value="0 20 * * *">每天 20:00</SelectItem>
-                      <SelectItem value="0 17,21 * * *">下午5点 & 晚9点</SelectItem>
-                      <SelectItem value="0 9 * * *">每天 09:00</SelectItem>
+                      {CRON_PRESETS.map((p) => (
+                        <SelectItem key={p.value} value={p.value}>
+                          {p.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1557,6 +1606,15 @@ export function SettingsTab({
                   }
                 />
               </div>
+
+              <Button
+                onClick={handleSaveCronSettings}
+                disabled={savingCron}
+                className="w-full rounded-full"
+              >
+                <Save className="size-4" />
+                {savingCron ? "保存中..." : "保存定时同步规则"}
+              </Button>
             </CardContent>
           </Card>
 
@@ -1660,12 +1718,12 @@ export function SettingsTab({
               </div>
 
               <Button
-                onClick={handleSaveSettings}
-                disabled={saving}
+                onClick={handleSaveMailSettings}
+                disabled={savingMail}
                 className="w-full rounded-full"
               >
                 <Save className="size-4" />
-                {saving ? "保存中..." : "保存调度与邮件规则"}
+                {savingMail ? "保存中..." : "保存邮件匹配规则"}
               </Button>
             </CardContent>
           </Card>
@@ -1719,13 +1777,6 @@ export function SettingsTab({
             </CardHeader>
 
             <CardContent className="space-y-5">
-              {totpError && (
-                <Alert variant="destructive">
-                  <XCircle className="size-4" />
-                  <AlertDescription>{totpError}</AlertDescription>
-                </Alert>
-              )}
-
               {/* Recovery codes display (shown right after enable or regenerate) */}
               {recoveryCodes && recoveryCodes.length > 0 && (
                 <div className="space-y-3 rounded-xl border border-[#E3C9BA] bg-[#FAF1EB] p-4 text-[#3D2419]">
@@ -1879,7 +1930,6 @@ export function SettingsTab({
                           onClick={() => {
                             setTotpSetup(null);
                             setTotpConfirmCode("");
-                            setTotpError(null);
                           }}
                         >
                           取消
@@ -1904,7 +1954,6 @@ export function SettingsTab({
                           m === "regenerate" ? "none" : "regenerate"
                         );
                         setTotpManageCode("");
-                        setTotpError(null);
                       }}
                     >
                       <KeyRound className="size-3.5" />
@@ -1920,7 +1969,6 @@ export function SettingsTab({
                           m === "disable" ? "none" : "disable"
                         );
                         setTotpManageCode("");
-                        setTotpError(null);
                       }}
                     >
                       关闭两步验证
@@ -1979,7 +2027,6 @@ export function SettingsTab({
                           onClick={() => {
                             setTotpActionMode("none");
                             setTotpManageCode("");
-                            setTotpError(null);
                           }}
                         >
                           取消

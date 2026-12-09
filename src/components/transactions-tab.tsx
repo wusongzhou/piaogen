@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { message } from "@/components/ui/message";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
@@ -125,22 +126,38 @@ export function TransactionsTab({
   }, [buildQueryString]);
 
   useEffect(() => {
-    loadTransactions();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        void loadTransactions();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadTransactions, refreshSignal]);
 
   async function handleQuickCategoryChange(txId: number, newCategory: string) {
-    const res = await fetch(`/api/transactions/${txId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ category: newCategory }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/transactions/${txId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: newCategory }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        message.error(data?.error || "更新分类失败，请稍后重试");
+        return;
+      }
       setItems((prev) =>
         prev.map((item) =>
           item.id === txId ? { ...item, category: newCategory } : item
         )
       );
+      message.success("分类已更新");
       onDataMutated();
+    } catch {
+      message.error("更新分类请求失败，请检查网络连接");
     }
   }
 
@@ -164,23 +181,37 @@ export function TransactionsTab({
           note: editNote.trim() || null,
         }),
       });
-      if (res.ok) {
-        setEditingTx(null);
-        await loadTransactions();
-        onDataMutated();
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        message.error(data?.error || "保存交易修改失败，请重试");
+        return;
       }
+      setEditingTx(null);
+      message.success("交易明细已更新");
+      await loadTransactions();
+      onDataMutated();
+    } catch {
+      message.error("保存请求失败，请检查网络连接");
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDelete(txId: number) {
-    const res = await fetch(`/api/transactions/${txId}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/transactions/${txId}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        message.error(data?.error || "删除交易失败，请稍后重试");
+        return;
+      }
+      message.success("交易记录已删除");
       await loadTransactions();
       onDataMutated();
+    } catch {
+      message.error("删除请求失败，请检查网络连接");
     }
   }
 
