@@ -6,10 +6,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends tzdata ca-certi
 
 FROM base AS deps
 WORKDIR /app
+ARG NPM_REGISTRY=
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json* ./
-RUN npm ci
+RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi \
+  && npm ci \
+  && rm -rf \
+    node_modules/@tencent-ai/agent-sdk/cli/vendor/darwin-* \
+    node_modules/@tencent-ai/agent-sdk/cli/vendor/*-darwin \
+    node_modules/@tencent-ai/agent-sdk/cli/vendor/win32-* \
+    node_modules/@tencent-ai/agent-sdk/cli/vendor/*-win32 \
+    node_modules/@tencent-ai/agent-sdk/cli/vendor/linux-arm64 \
+    node_modules/@tencent-ai/agent-sdk/cli/vendor/arm64-linux \
+    node_modules/@tencent-ai/agent-sdk/cli/vendor/toybox-macos \
+    node_modules/@tencent-ai/agent-sdk/cli/vendor/zsh-macos
 
 FROM base AS builder
 WORKDIR /app
@@ -29,11 +40,11 @@ ENV CODEBUDDY_CODE_PATH=/app/node_modules/@tencent-ai/agent-sdk/cli/bin/codebudd
 
 RUN mkdir -p /app/data
 
+# 确保 @tencent-ai/agent-sdk 内置的 cli 二进制/脚本完整复制到运行镜像（前置以复用 deps 缓存层）
+COPY --from=deps /app/node_modules/@tencent-ai ./node_modules/@tencent-ai
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
-# 确保 @tencent-ai/agent-sdk 内置的 cli 二进制/脚本完整复制到运行镜像
-COPY --from=builder /app/node_modules/@tencent-ai ./node_modules/@tencent-ai
 
 EXPOSE 3000
 CMD ["node", "server.js"]

@@ -1,0 +1,93 @@
+"v*":
+  tag_push:
+    - services:
+        - docker
+      imports:
+        - https://cnb.cool/betterbyte.fun/key/-/blob/main/piaogen-deploy.yml
+      stages:
+        - name: build and push image
+          script: |
+            set -eu
+            IMAGE_REPO="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
+            IMAGE_TAG="${CNB_BRANCH}"
+            IMAGE_REF="${IMAGE_REPO}:${IMAGE_TAG}"
+
+            docker login -u "${CNB_TOKEN_USER_NAME}" -p "${CNB_TOKEN}" "${CNB_DOCKER_REGISTRY}"
+            docker pull "${IMAGE_REPO}:latest" || true
+            docker build \
+              --platform linux/amd64 \
+              --build-arg NPM_REGISTRY=https://registry.npmmirror.com \
+              --cache-from "${IMAGE_REPO}:latest" \
+              -t "${IMAGE_REF}" \
+              -t "${IMAGE_REPO}:latest" \
+              .
+            docker push "${IMAGE_REF}"
+            docker push "${IMAGE_REPO}:latest"
+        - name: deploy via ssh
+          script: |
+            set -eu
+            if ! command -v ssh >/dev/null 2>&1; then
+              apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*
+            fi
+
+            : "${SERVER_HOST:?SERVER_HOST is required in piaogen-deploy.yml}"
+            : "${SERVER_USER:?SERVER_USER is required in piaogen-deploy.yml}"
+            : "${SERVER_SSH_KEY:?SERVER_SSH_KEY is required in piaogen-deploy.yml}"
+
+            DEPLOY_DIR="${SERVER_DEPLOY_DIR:-/opt/piaogen}"
+            SSH_PORT="${SERVER_PORT:-22}"
+            IMAGE_REPO="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
+            IMAGE_REF="${IMAGE_REPO}:${CNB_BRANCH}"
+
+            mkdir -p ~/.ssh
+            chmod 700 ~/.ssh
+            printf '%s\n' "${SERVER_SSH_KEY}" > ~/.ssh/id_deploy
+            chmod 600 ~/.ssh/id_deploy
+            ssh-keyscan -p "${SSH_PORT}" -H "${SERVER_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
+
+            SSH_OPTS="-i ~/.ssh/id_deploy -p ${SSH_PORT} -o StrictHostKeyChecking=yes"
+            ssh ${SSH_OPTS} "${SERVER_USER}@${SERVER_HOST}" "mkdir -p '${DEPLOY_DIR}/data'"
+            scp -i ~/.ssh/id_deploy -P "${SSH_PORT}" -o StrictHostKeyChecking=yes docker-compose.prod.yml "${SERVER_USER}@${SERVER_HOST}:${DEPLOY_DIR}/docker-compose.prod.yml"
+
+            ssh ${SSH_OPTS} "${SERVER_USER}@${SERVER_HOST}" \
+              "CNB_DOCKER_REGISTRY='${CNB_DOCKER_REGISTRY}' CNB_TOKEN_USER_NAME='${CNB_TOKEN_USER_NAME}' CNB_TOKEN='${CNB_TOKEN}' IMAGE_REF='${IMAGE_REF}' DEPLOY_DIR='${DEPLOY_DIR}' bash -s" <<'EOF'
+            set -euo pipefail
+            mkdir -p "${DEPLOY_DIR}/data"
+            cd "${DEPLOY_DIR}"
+
+            if [ ! -f .env ]; then
+              echo "ERROR: Missing ${DEPLOY_DIR}/.env on server. Create it before deploying."
+              exit 1
+            fi
+
+            if docker compose version >/dev/null 2>&1; then
+              COMPOSE_CMD="docker compose"
+            elif command -v docker-compose >/dev/null 2>&1; then
+              COMPOSE_CMD="docker-compose"
+            else
+              echo "docker compose is not installed"
+              exit 1
+            fi
+
+            echo "${CNB_TOKEN}" | docker login -u "${CNB_TOKEN_USER_NAME}" --password-stdin "${CNB_DOCKER_REGISTRY}"
+            trap 'docker logout "${CNB_DOCKER_REGISTRY}" >/dev/null 2>&1 || true' EXIT
+
+            export PIAOGEN_IMAGE="${IMAGE_REF}"
+            $COMPOSE_CMD -f docker-compose.prod.yml pull
+            $COMPOSE_CMD -f docker-compose.prod.yml up -d --remove-orphans
+            docker image prune -f >/dev/null 2>&1 || true
+
+            HOST_PORT=$(grep -E '^PIAOGEN_HOST_PORT=' .env | tail -n1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
+            HOST_PORT="${HOST_PORT:-53000}"
+
+            for i in $(seq 1 15); do
+              if curl -fsS "http://127.0.0.1:${HOST_PORT}/api/health" >/dev/null 2>&1; then
+                echo "Healthcheck passed on port ${HOST_PORT}"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Healthcheck failed on port ${HOST_PORT}"
+            $COMPOSE_CMD -f docker-compose.prod.yml logs --tail=50
+            exit 1
+            EOF

@@ -118,27 +118,26 @@ server {
 
 ---
 
-## 四、通过 GitHub Actions + 腾讯云 TCR 自动构建与部署
+## 四、通过腾讯 CNB（cnb.cool）流水线自动构建与部署
 
-仓库已包含 [.github/workflows/release.yml](.github/workflows/release.yml) 与 [docker-compose.prod.yml](docker-compose.prod.yml)，推送 `v*` 标签后会自动完成 `linux/amd64` 镜像构建、推送腾讯云 TCR 并 SSH 登录轻量服务器重启容器（保留 `./data` 中的 SQLite 账单与驱虫记录）。
+仓库已包含 [.cnb.yml](.cnb.yml) 与 [docker-compose.prod.yml](docker-compose.prod.yml)，推送 `v*` 标签后会在腾讯云 CNB 内网自动构建 `linux/amd64` 镜像、推送到 CNB 内置制品库，并 SSH 登录轻量服务器拉取重启容器（保留 `./data` 中的 SQLite 账单与驱虫记录）。
 
-### 1. 在 GitHub 仓库配置 Secrets
+### 1. 在 CNB 密钥仓库配置部署凭据
 
-打开仓库 **Settings → Secrets and variables → Actions → New repository secret**，添加以下变量：
+在密钥仓库 `https://cnb.cool/betterbyte.fun/key` 的 `main` 分支新建 `piaogen-deploy.yml`：
 
-| Secret 名称 | 必填 | 说明 |
-|---|---|---|
-| `TCR_NAMESPACE` | 是 | 腾讯云 TCR 个人版命名空间名称 |
-| `TCR_USERNAME` | 是 | 腾讯云 TCR 访问账号（个人版一般为腾讯云账号 ID 或绑定的用户名） |
-| `TCR_PASSWORD` | 是 | 腾讯云 TCR 长期访问凭证密码（在 TCR 控制台「访问凭证」生成） |
-| `TCR_REGISTRY` | 否 | 镜像仓库域名，默认 `ccr.ccs.tencentyun.com`（若用企业版/其他地域可填写对应域名） |
-| `TCR_IMAGE_NAME` | 否 | 镜像名称，默认 `piaogen` |
-| `SERVER_HOST` | 是 | 腾讯云轻量服务器公网 IP |
-| `SERVER_USER` | 是 | SSH 登录用户名（如 `root`、`ubuntu` 或 `lighthouse`） |
-| `SERVER_SSH_KEY` | 二选一 | SSH 私钥全文（推荐，需先把公钥写入服务器 `~/.ssh/authorized_keys`） |
-| `SERVER_PASSWORD` | 二选一 | SSH 登录密码（若不使用私钥登录可填此项） |
-| `SERVER_PORT` | 否 | SSH 端口，默认 `22` |
-| `SERVER_DEPLOY_DIR` | 否 | 服务器部署目录，默认 `/opt/piaogen` |
+```yaml
+SERVER_HOST: 118.25.230.23
+SERVER_USER: root
+SERVER_PORT: "22"
+SERVER_DEPLOY_DIR: /opt/piaogen
+SERVER_SSH_KEY: |
+  -----BEGIN RSA PRIVATE KEY-----
+  你的服务器私钥全文
+  -----END RSA PRIVATE KEY-----
+```
+
+> 流水线推送镜像与服务器拉取镜像均复用 CNB 构建内建变量 `CNB_DOCKER_REGISTRY`、`CNB_TOKEN_USER_NAME`、`CNB_TOKEN`，无需额外配置镜像仓库密码。
 
 ### 2. 轻量服务器首次初始化
 
@@ -158,15 +157,23 @@ QQ_EMAIL=你的邮箱@qq.com
 QQ_IMAP_AUTH_CODE=你的16位IMAP授权码
 APP_ACCESS_PASSWORD=请设置一个强访问密码
 COOKIE_SECURE=true
-# 可选：宿主机默认端口 53000；若本机使用 Nginx 反代并希望仅监听本地回环地址，可取消下一行注释
+# 可选：宿主机默认端口 53000；若本机使用 Caddy/Nginx 反代并希望仅监听本地回环地址，可取消下一行注释
 # PIAOGEN_BIND_HOST=127.0.0.1
 ```
 
-### 3. 日常打标签发版
+### 3. 配置 Git 双端推送与打标签发版
+
+配置 `origin` 同时推送 GitHub 与 CNB：
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git remote set-url --add --push origin git@github.com:wusongzhou/piaogen.git
+git remote set-url --add --push origin https://cnb.cool/betterbyte.fun/piaogen.git
 ```
 
-推送标签后，GitHub Actions 会自动构建镜像、推送 `<命名空间>/piaogen:v1.0.0` 与 `:latest` 至腾讯云 TCR，并 SSH 登录轻量服务器拉取重启与检验 `/api/health`。也可在 GitHub 网页端 **Actions → Build & Deploy to Tencent Cloud Lighthouse → Run workflow** 手动触发。
+日常提交与发版（一次 `push` 同步双端，打标签即触发 CNB 构建与部署）：
+
+```bash
+git push origin main
+git tag v1.0.1
+git push origin v1.0.1
+```
