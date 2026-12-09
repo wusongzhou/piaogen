@@ -103,6 +103,7 @@ src/
 5. **CodeBuddy Agent SDK（`@tencent-ai/agent-sdk`）**：
    - 调用 `unstable_v2_createSession` 时**禁止传入 `requestTimeoutMs`**（底层 CLI 不识别 `--request-timeout-ms` 会导致 `CLI process stdout closed unexpectedly`）；超时请在 JS 侧用 `Promise.race` 控制。
    - 调用 `query()` 时始终传 `tools: []`，只通过 `allowedTools` 放行进程内 MCP 工具，确保读写权限最小化。
+   - 使用国内版 **CodeBuddy CN** 时，必须在运行环境或 `.env` 中配置 `CODEBUDDY_INTERNET_ENVIRONMENT=internal`（对应内置 `product.internal.json`）；未配置时默认走国际版 `https://www.codebuddy.ai`，会报 `401 Authentication required`。
 6. **Motion 动画与 React 19 ESLint**：
    - 不要在 `useEffect` 函数体同步调用 `setState`，也不要在渲染期读取 `ref.current`；浏览器端持久化状态优先使用 `useSyncExternalStore`。
    - 带 `exit` 动画的容器不要直接绑定由 `useTransform` 派生的拖拽 `MotionValue`，应将退场容器与内层 `drag` 容器拆分（参见 `src/components/card-pack.tsx` 的 `TearStrip`），并对 `useReducedMotion()` 做优雅降级。

@@ -67,6 +67,8 @@ vim .env
 公网部署建议在 `.env` 中务必设置访问密码：
 ```env
 CODEBUDDY_API_KEY=你的CodeBuddy_Key
+# 国内版 CodeBuddy CN 需设为 internal；国际版 codebuddy.ai 留空
+CODEBUDDY_INTERNET_ENVIRONMENT=internal
 QQ_EMAIL=你的邮箱@qq.com
 QQ_IMAP_AUTH_CODE=你的16位IMAP授权码
 APP_ACCESS_PASSWORD=请设置一个强访问密码
@@ -153,6 +155,8 @@ vim /opt/piaogen/.env
 
 ```env
 CODEBUDDY_API_KEY=你的CodeBuddy_Key
+# 国内版 CodeBuddy CN 需设为 internal；国际版 codebuddy.ai 留空
+CODEBUDDY_INTERNET_ENVIRONMENT=internal
 QQ_EMAIL=你的邮箱@qq.com
 QQ_IMAP_AUTH_CODE=你的16位IMAP授权码
 APP_ACCESS_PASSWORD=请设置一个强访问密码

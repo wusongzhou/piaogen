@@ -1,6 +1,6 @@
 import { query } from "@tencent-ai/agent-sdk";
 import { getSettings, recordAiUsage } from "@/lib/db";
-import { hasCodebuddyAuth } from "@/lib/env";
+import { ensureCodebuddyChinaEnv, hasCodebuddyAuth } from "@/lib/env";
 import { nowChinaDate } from "@/lib/time";
 import {
   ANALYTICS_ALLOWED_TOOLS,
@@ -47,6 +47,8 @@ ${historyText ? `近期对话上下文：\n${historyText}\n\n` : ""}用户当前
 3. 展示多项数据对比时使用简洁的 Markdown 表格（每张表不超过 4 列），避免 10 行以上冗长的两列键值表；次要字段可用紧凑的列表或单行摘要概括。
 4. 标题克制清晰（如 \`### 总体概况\`、\`### 消费结构\`、\`### 重点观察与建议\`），不使用花哨 Emoji。
 `.trim();
+
+  ensureCodebuddyChinaEnv();
 
   const mcpServer = createCmbAnalyticsMcpServer();
   let finalAnswer = "";

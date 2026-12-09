@@ -45,6 +45,7 @@ ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 ENV SQLITE_DB_PATH=/app/data/bills.db
 ENV CODEBUDDY_CODE_PATH=/app/node_modules/@tencent-ai/agent-sdk/cli/bin/codebuddy
+ENV CODEBUDDY_INTERNET_ENVIRONMENT=internal
 
 RUN mkdir -p /app/data
 

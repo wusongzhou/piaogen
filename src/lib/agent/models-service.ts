@@ -1,4 +1,5 @@
 import { unstable_v2_createSession } from "@tencent-ai/agent-sdk";
+import { ensureCodebuddyChinaEnv } from "@/lib/env";
 import type { CodebuddyModelOption } from "@/lib/types";
 
 interface CachedModels {
@@ -30,6 +31,8 @@ export async function fetchAvailableCodebuddyModels(
       models: cachedResult.models,
     };
   }
+
+  ensureCodebuddyChinaEnv();
 
   const session = unstable_v2_createSession({
     cwd: process.cwd(),

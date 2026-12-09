@@ -5,7 +5,7 @@ import {
   getSettings,
   recordAiUsage,
 } from "@/lib/db";
-import { hasCodebuddyAuth } from "@/lib/env";
+import { ensureCodebuddyChinaEnv, hasCodebuddyAuth } from "@/lib/env";
 import { nowChinaIso } from "@/lib/time";
 import {
   createCmbSyncMcpServer,
@@ -85,6 +85,8 @@ export async function runCmbBillSync(options: {
       message: `启动 CodeBuddy Agent SDK${configuredModel ? `（指定模型：${configuredModel}）` : "（使用 SDK 默认模型）"}，准备检索最近 ${days} 天的《每日信用管家》邮件...`,
       timestamp: nowIso(),
     });
+
+    ensureCodebuddyChinaEnv();
 
     const mcpServer = createCmbSyncMcpServer();
 

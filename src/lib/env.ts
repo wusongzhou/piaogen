@@ -13,6 +13,12 @@ export function hasCodebuddyCliAuth(): boolean {
   }
 }
 
+export function ensureCodebuddyChinaEnv(): void {
+  if (!process.env.CODEBUDDY_INTERNET_ENVIRONMENT?.trim()) {
+    process.env.CODEBUDDY_INTERNET_ENVIRONMENT = "internal";
+  }
+}
+
 export function hasCodebuddyAuth(): boolean {
   return Boolean((process.env.CODEBUDDY_API_KEY ?? "").trim()) || hasCodebuddyCliAuth();
 }
