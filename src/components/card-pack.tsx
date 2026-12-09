@@ -458,7 +458,7 @@ export function CardPackShell({
               <span className="font-mono text-[9px] tracking-[0.32em] text-[#E6C7A8]/70">
                 SERIES 01 · FOIL EDITION
               </span>
-              <BrandMark className="mt-3 size-12 ring-1 ring-[#D97757]/40" />
+              <BrandMark className="mt-3 size-12 drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]" />
               <span className="mt-2.5 font-serif text-4xl font-medium tracking-tight text-[#FAF9F5]">
                 票根
               </span>

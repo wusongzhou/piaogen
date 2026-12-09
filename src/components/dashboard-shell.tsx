@@ -19,6 +19,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BrandMark } from "@/components/brand-mark";
+import { BeianLinks } from "@/components/beian-links";
 import { RouteCurtainReveal } from "@/components/login-curtains";
 import { EASE_EDITORIAL, SPRING_PILL } from "@/components/motion-primitives";
 import { OverviewTab } from "@/components/overview-tab";
@@ -424,11 +425,12 @@ export function DashboardShell({
 
       {/* Editorial footer */}
       <footer className="border-t border-border/70">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 pt-10 pb-28 sm:px-6 sm:pb-10">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 pt-10 pb-28 sm:flex-row sm:px-6 sm:pb-10">
           <div className="flex items-center gap-2.5">
             <BrandMark className="size-6" />
             <span className="font-serif text-lg text-foreground">票根</span>
           </div>
+          <BeianLinks className="justify-center sm:justify-end" />
         </div>
       </footer>
 

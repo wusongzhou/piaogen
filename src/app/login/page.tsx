@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { BeianLinks } from "@/components/beian-links";
 import {
   CardPackShell,
   KeyCardFrame,
@@ -123,8 +124,10 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-[100dvh] flex-col items-center justify-center overflow-x-clip bg-background bg-[radial-gradient(circle_at_50%_0%,rgba(217,119,87,0.09),transparent_55%)] p-4">
-      <CardPackShell stage={stage} onOpen={handleOpenPack}>
+    <main className="relative flex min-h-[100dvh] flex-col items-center justify-between overflow-x-clip bg-background bg-[radial-gradient(circle_at_50%_0%,rgba(217,119,87,0.09),transparent_55%)] p-4">
+      <div aria-hidden="true" className="hidden h-6 sm:block" />
+      <div className="flex w-full flex-1 flex-col items-center justify-center">
+        <CardPackShell stage={stage} onOpen={handleOpenPack}>
         <KeyCardFrame
           drawn={stage === "drawn"}
           badge={step === "password" ? "KEY · 001" : "2FA · 001"}
@@ -333,6 +336,11 @@ export default function LoginPage() {
           )}
         </AnimatePresence>
       </div>
+      </div>
+
+      <footer className="mt-6 w-full pb-2">
+        <BeianLinks className="justify-center" />
+      </footer>
     </main>
   );
 }
