@@ -1,138 +1,176 @@
 ﻿"use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { animate, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 
 /**
- * Login intro building blocks: an emblem that draws itself, a masked title
- * reveal, and a single warm "ink panel" that wipes the page for the
- * login 鈫?dashboard hand-off.
+ * Persistent route-level ink curtain coordinating the login -> dashboard
+ * transition inside RootLayout so loading.tsx never flashes between routes.
  */
 
 const PANEL_COLOR = "#141413";
 const PANEL_EASE = [0.76, 0, 0.24, 1] as const;
-export const EXIT_PANEL_DURATION = 0.6;
-export const REVEAL_PANEL_DURATION = 0.7;
+export const EXIT_PANEL_DURATION = 0.45;
+export const REVEAL_PANEL_DURATION = 0.58;
+const HOLDING_FALLBACK_MS = 2500;
 
-const SESSION_REVEAL_KEY = "piaogen:pending-curtain-reveal";
-const revealListeners = new Set<() => void>();
-let pendingRevealMemory = false;
+type CurtainPhase = "idle" | "covering" | "holding" | "revealing";
 
-function subscribePendingReveal(callback: () => void): () => void {
-  revealListeners.add(callback);
+interface CurtainState {
+  runId: number;
+  phase: CurtainPhase;
+}
+
+const SERVER_SNAPSHOT: CurtainState = { runId: 0, phase: "idle" };
+
+let state: CurtainState = SERVER_SNAPSHOT;
+let onCoveredCallback: (() => void) | null = null;
+let dashboardReady = false;
+let fallbackTimer: number | null = null;
+const listeners = new Set<() => void>();
+
+function emitChange(): void {
+  for (const listener of listeners) listener();
+}
+
+function clearFallbackTimer(): void {
+  if (fallbackTimer !== null) {
+    window.clearTimeout(fallbackTimer);
+    fallbackTimer = null;
+  }
+}
+
+function subscribeCurtain(callback: () => void): () => void {
+  listeners.add(callback);
   return () => {
-    revealListeners.delete(callback);
+    listeners.delete(callback);
   };
 }
 
-function getPendingRevealSnapshot(): boolean {
-  if (typeof window === "undefined") return false;
-  if (pendingRevealMemory) return true;
-  try {
-    return window.sessionStorage.getItem(SESSION_REVEAL_KEY) === "1";
-  } catch {
-    return false;
+function getCurtainSnapshot(): CurtainState {
+  return state;
+}
+
+function getCurtainServerSnapshot(): CurtainState {
+  return SERVER_SNAPSHOT;
+}
+
+/** Start covering the screen from bottom to top, then invoke `onCovered`. */
+export function startLoginCurtain(onCovered: () => void): void {
+  clearFallbackTimer();
+  dashboardReady = false;
+  onCoveredCallback = onCovered;
+  state = { runId: state.runId + 1, phase: "covering" };
+  emitChange();
+}
+
+function finishCovering(runId: number): void {
+  if (state.runId !== runId || state.phase !== "covering") return;
+
+  const callback = onCoveredCallback;
+  onCoveredCallback = null;
+  callback?.();
+
+  if (dashboardReady) {
+    state = { runId, phase: "revealing" };
+    emitChange();
+    return;
+  }
+
+  state = { runId, phase: "holding" };
+  emitChange();
+
+  if (typeof window !== "undefined") {
+    fallbackTimer = window.setTimeout(() => {
+      if (state.runId === runId && state.phase === "holding") {
+        fallbackTimer = null;
+        state = { runId, phase: "revealing" };
+        emitChange();
+      }
+    }, HOLDING_FALLBACK_MS);
   }
 }
 
-function getPendingRevealServerSnapshot(): boolean {
-  return false;
-}
-
-/** Queue the panel retract to run when the dashboard mounts. */
-export function queueRouteCurtainReveal(): void {
-  pendingRevealMemory = true;
-  try {
-    window.sessionStorage.setItem(SESSION_REVEAL_KEY, "1");
-  } catch {
-    // ignore storage errors
+function notifyDashboardMounted(): void {
+  if (state.phase === "covering") {
+    dashboardReady = true;
+    return;
   }
-  for (const listener of revealListeners) listener();
-}
-
-function clearRouteCurtainReveal(): void {
-  pendingRevealMemory = false;
-  try {
-    window.sessionStorage.removeItem(SESSION_REVEAL_KEY);
-  } catch {
-    // ignore storage errors
+  if (state.phase === "holding") {
+    clearFallbackTimer();
+    state = { runId: state.runId, phase: "revealing" };
+    emitChange();
   }
-  for (const listener of revealListeners) listener();
 }
 
-function InkPanel({ mode }: { mode: "cover" | "reveal" }) {
-  const isCover = mode === "cover";
-  return (
-    <motion.div
-      className={`absolute inset-0 ${isCover ? "origin-bottom" : "origin-top"}`}
-      style={{ backgroundColor: PANEL_COLOR }}
-      initial={{ scaleY: isCover ? 0 : 1.02 }}
-      animate={{ scaleY: isCover ? 1.02 : 0 }}
-      transition={{
-        duration: isCover ? EXIT_PANEL_DURATION : REVEAL_PANEL_DURATION,
-        ease: PANEL_EASE,
-      }}
-    >
-      <span className="absolute inset-x-0 top-0 h-[3px] bg-brand" />
-    </motion.div>
-  );
+function finishRevealing(runId: number): void {
+  if (state.runId !== runId || state.phase !== "revealing") return;
+  clearFallbackTimer();
+  dashboardReady = false;
+  state = { runId, phase: "idle" };
+  emitChange();
 }
 
-/** Full-screen ink panel that rises from the bottom, then calls `onCovered`. */
-export function ExitPanel({
-  active,
-  onCovered,
-}: {
-  active: boolean;
-  onCovered: () => void;
-}) {
-  useEffect(() => {
-    if (!active) return;
-    const controls = animate(0, 1, {
-      duration: EXIT_PANEL_DURATION + 0.05,
-      ease: "linear",
-      onComplete: onCovered,
-    });
-    return () => controls.stop();
-  }, [active, onCovered]);
-
-  if (!active) return null;
-  return (
-    <div
-      aria-hidden="true"
-      className="fixed inset-0 z-50 overflow-hidden"
-    >
-      <InkPanel mode="cover" />
-    </div>
-  );
-}
-
-/** Mounted on the dashboard: retracts the ink panel upward after login. */
-export function RouteCurtainReveal() {
+/** Mounted once in RootLayout so the ink panel persists across route changes. */
+export function RouteCurtainHost() {
   const reduced = useReducedMotion() ?? false;
-  const pending = useSyncExternalStore(
-    subscribePendingReveal,
-    getPendingRevealSnapshot,
-    getPendingRevealServerSnapshot
+  const curtain = useSyncExternalStore(
+    subscribeCurtain,
+    getCurtainSnapshot,
+    getCurtainServerSnapshot
   );
 
-  useEffect(() => {
-    if (!pending) return;
-    const controls = animate(0, 1, {
-      duration: reduced ? 0.01 : REVEAL_PANEL_DURATION,
-      ease: "linear",
-      onComplete: clearRouteCurtainReveal,
-    });
-    return () => controls.stop();
-  }, [pending, reduced]);
+  if (reduced || curtain.phase === "idle") return null;
 
-  if (reduced || !pending) return null;
+  const isRevealing = curtain.phase === "revealing";
+
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
+      className={`fixed inset-0 z-[100] overflow-hidden ${
+        isRevealing ? "pointer-events-none" : ""
+      }`}
     >
-      <InkPanel mode="reveal" />
+      <motion.div
+        key={curtain.runId}
+        className="absolute inset-0 will-change-transform"
+        style={{ backgroundColor: PANEL_COLOR }}
+        initial={{ y: "100%" }}
+        animate={{ y: isRevealing ? "-100%" : "0%" }}
+        transition={{
+          duration: isRevealing ? REVEAL_PANEL_DURATION : EXIT_PANEL_DURATION,
+          ease: PANEL_EASE,
+        }}
+        onAnimationComplete={() => {
+          if (curtain.phase === "covering") {
+            finishCovering(curtain.runId);
+          } else if (curtain.phase === "revealing") {
+            finishRevealing(curtain.runId);
+          }
+        }}
+      >
+        <span className="absolute inset-x-0 top-0 h-[3px] bg-brand" />
+        <span className="absolute inset-x-0 bottom-0 h-[3px] bg-brand" />
+      </motion.div>
     </div>
   );
+}
+
+/** Mounted on the dashboard: signals RouteCurtainHost after the first paint. */
+export function RouteCurtainReveal() {
+  useEffect(() => {
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        notifyDashboardMounted();
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, []);
+
+  return null;
 }

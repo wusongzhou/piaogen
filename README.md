@@ -1,6 +1,6 @@
-# 招行《每日信用管家》智能账单统计平台
+# 票根 (piaogen)
 
-基于 **Next.js (App Router) + shadcn/ui + `@tencent-ai/agent-sdk`（方案 B 进程内自定义 QQ 邮箱 MCP）+ SQLite + Docker** 构建的个人信用卡账单管理与统计网站，可一键部署至腾讯云轻量应用服务器。
+个人招商银行《每日信用管家》信用卡账单统计、AI 账单分析与轻量化家庭小管家（支持 TOTP 两步验证与妞妞驱虫记录）Web 应用，基于 **Next.js 16 (App Router) + shadcn/ui + `@tencent-ai/agent-sdk`（进程内自定义 QQ 邮箱 MCP）+ SQLite + Docker** 构建，支持一键部署至腾讯云轻量应用服务器。
 
 ---
 
@@ -39,7 +39,7 @@ Next.js + shadcn/ui + Recharts Web 看板 & AI 账单助手
 ## 二、本地开发与体验
 
 ```bash
-# 1. 复制环境变量并填写配置（不填写也可先启动并用演示数据体验）
+# 1. 复制环境变量并填写配置
 cp .env.example .env
 
 # 2. 安装依赖
@@ -49,9 +49,7 @@ npm install
 npm run dev
 ```
 
-浏览器打开 `http://localhost:3000`：
-- 若暂未填环境变量，可点击页面顶部 **“加载演示数据体验”** 按钮查看完整图表与明细交互。
-- 演示数据使用独立字段 `is_demo = 1` 标记，在 **系统设置** 中可随时一键清理，不会影响真实同步数据。
+浏览器打开 `http://localhost:3000`（若 `.env` 中配置了 `APP_ACCESS_PASSWORD`，会自动跳转至 `/login` 解锁进入看板）。
 
 ---
 

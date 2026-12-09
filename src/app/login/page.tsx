@@ -20,10 +20,7 @@ import {
   KeyCardFrame,
   type PackStage,
 } from "@/components/card-pack";
-import {
-  ExitPanel,
-  queueRouteCurtainReveal,
-} from "@/components/login-curtains";
+import { startLoginCurtain } from "@/components/login-curtains";
 import { EASE_EDITORIAL } from "@/components/motion-primitives";
 
 export default function LoginPage() {
@@ -42,8 +39,7 @@ export default function LoginPage() {
   const exiting = stage === "exiting";
 
   const navigateDashboard = useCallback(() => {
-    router.push("/");
-    router.refresh();
+    router.replace("/");
   }, [router]);
 
   const enterDashboard = useCallback(() => {
@@ -52,12 +48,8 @@ export default function LoginPage() {
       return;
     }
     setPackStage("exiting");
+    startLoginCurtain(navigateDashboard);
   }, [reduced, navigateDashboard]);
-
-  const handleExitCovered = useCallback(() => {
-    queueRouteCurtainReveal();
-    navigateDashboard();
-  }, [navigateDashboard]);
 
   const handleOpenPack = useCallback(() => {
     setPackStage((prev) => (prev === "sealed" ? "drawn" : prev));
@@ -132,7 +124,6 @@ export default function LoginPage() {
 
   return (
     <main className="relative flex min-h-[100dvh] flex-col items-center justify-center overflow-x-clip bg-background bg-[radial-gradient(circle_at_50%_0%,rgba(217,119,87,0.09),transparent_55%)] p-4">
-      <ExitPanel active={exiting} onCovered={handleExitCovered} />
       <CardPackShell stage={stage} onOpen={handleOpenPack}>
         <KeyCardFrame
           drawn={stage === "drawn"}
@@ -323,23 +314,25 @@ export default function LoginPage() {
         </KeyCardFrame>
       </CardPackShell>
 
-      <AnimatePresence>
-        {stage === "drawn" && !reduced && (
-          <motion.button
-            key="reseal-btn"
-            type="button"
-            onClick={handleReseal}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25, delay: 0.35 }}
-            className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground"
-          >
-            <RotateCcw className="size-3" />
-            重新封包
-          </motion.button>
-        )}
-      </AnimatePresence>
+      <div className="mt-4 flex h-8 items-center justify-center">
+        <AnimatePresence>
+          {stage === "drawn" && !reduced && (
+            <motion.button
+              key="reseal-btn"
+              type="button"
+              onClick={handleReseal}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25, delay: 0.35 }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground"
+            >
+              <RotateCcw className="size-3" />
+              重新封包
+            </motion.button>
+          )}
+        </AnimatePresence>
+      </div>
     </main>
   );
 }
