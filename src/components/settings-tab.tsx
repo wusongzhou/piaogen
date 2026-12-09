@@ -1,0 +1,1998 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Cpu,
+  KeyRound,
+  Loader2,
+  Mail,
+  Play,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Terminal,
+  XCircle,
+} from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  AnimatedNumber,
+  EASE_EDITORIAL,
+  Reveal,
+} from "@/components/motion-primitives";
+import { PageHeader } from "@/components/page-header";
+import { formatChinaDateTime } from "@/lib/time";
+import type {
+  AiUsageOverview,
+  AppSettings,
+  CodebuddyModelOption,
+  EnvReadiness,
+  SyncRunRecord,
+  SyncStreamEvent,
+  SyncedEmailRecord,
+} from "@/lib/types";
+
+interface SettingsTabProps {
+  env: EnvReadiness | null;
+  refreshSignal: number;
+  autoTriggerKey: number;
+  onDataMutated: () => void;
+}
+
+interface LogLine {
+  id: number;
+  kind: "status" | "tool" | "assistant" | "done" | "error";
+  text: string;
+  time: string;
+}
+
+const DEFAULT_MODEL_SENTINEL = "__sdk_default__";
+
+function formatTokens(n: number): string {
+  return Math.round(n).toLocaleString("zh-CN");
+}
+
+function formatUsd(n: number): string {
+  if (!n) return "$0.00";
+  if (n < 0.01) return `$${n.toFixed(4)}`;
+  return `$${n.toFixed(3)}`;
+}
+
+function Section({
+  id,
+  title,
+  description,
+  action,
+  children,
+}: {
+  id?: string;
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Reveal>
+      <section id={id} className="border-t border-border pt-10">
+        <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h3 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+              {title}
+            </h3>
+            {description && (
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                {description}
+              </p>
+            )}
+          </div>
+          {action}
+        </div>
+        {children}
+      </section>
+    </Reveal>
+  );
+}
+
+export function SettingsTab({
+  env: initialEnv,
+  refreshSignal,
+  autoTriggerKey,
+  onDataMutated,
+}: SettingsTabProps) {
+  // Sync state
+  const [days, setDays] = useState("30");
+  const [includeSynced, setIncludeSynced] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [logs, setLogs] = useState<LogLine[]>([]);
+  const [syncedEmails, setSyncedEmails] = useState<SyncedEmailRecord[]>([]);
+  const [syncRuns, setSyncRuns] = useState<SyncRunRecord[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [testingImap, setTestingImap] = useState(false);
+  const [imapTestResult, setImapTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const logSeq = useRef(1);
+  const lastAutoKey = useRef(autoTriggerKey);
+
+  // Settings & AI models state
+  const [settings, setSettings] = useState<AppSettings>({
+    cron_enabled: "true",
+    cron_expression: "0 17 * * *",
+    default_sync_days: "30",
+    mail_sender: "ccsvc@message.cmbchina.com",
+    mail_subject: "每日信用管家",
+    sync_model: "",
+    chat_model: "",
+  });
+  const [env, setEnv] = useState<EnvReadiness | null>(initialEnv);
+  const [cronActive, setCronActive] = useState(false);
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savingModels, setSavingModels] = useState(false);
+  const [aiUsage, setAiUsage] = useState<AiUsageOverview | null>(null);
+  const [availableModels, setAvailableModels] = useState<CodebuddyModelOption[]>([]);
+  const [sdkDefaultModel, setSdkDefaultModel] = useState<string | null>(null);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [totpStatus, setTotpStatus] = useState<{
+    enabled: boolean;
+    source: "env" | "db" | "none";
+    remainingRecoveryCodes: number;
+    enabledAt: string | null;
+    authPasswordEnabled: boolean;
+  } | null>(null);
+  const [totpSetup, setTotpSetup] = useState<{
+    secret: string;
+    qrDataUrl: string;
+    otpauthUrl: string;
+  } | null>(null);
+  const [totpConfirmCode, setTotpConfirmCode] = useState("");
+  const [totpActionMode, setTotpActionMode] = useState<
+    "none" | "regenerate" | "disable"
+  >("none");
+  const [totpManageCode, setTotpManageCode] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [totpBusy, setTotpBusy] = useState(false);
+  const [totpError, setTotpError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  const loadAllState = useCallback(async () => {
+    try {
+      const [syncRes, settingsRes, totpRes] = await Promise.all([
+        fetch("/api/sync"),
+        fetch("/api/settings"),
+        fetch("/api/auth/2fa"),
+      ]);
+
+      if (syncRes.ok) {
+        const syncData = await syncRes.json();
+        setSyncedEmails(syncData.syncedEmails ?? []);
+        setSyncRuns(syncData.syncRuns ?? []);
+        if (syncData.env) setEnv(syncData.env);
+        if (syncData.aiUsage) setAiUsage(syncData.aiUsage);
+      }
+
+      if (settingsRes.ok) {
+        const settingsData = await settingsRes.json();
+        if (settingsData.settings) setSettings(settingsData.settings);
+        if (settingsData.env) setEnv(settingsData.env);
+        if (settingsData.cron) setCronActive(Boolean(settingsData.cron.active));
+        if (settingsData.aiUsage) setAiUsage(settingsData.aiUsage);
+      }
+
+      if (totpRes.ok) {
+        const totpData = await totpRes.json();
+        setTotpStatus(totpData);
+      }
+    } finally {
+      setLoadingHistory(false);
+      setLoadingSettings(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAllState();
+  }, [loadAllState, refreshSignal]);
+
+  const appendLog = useCallback((kind: LogLine["kind"], text: string) => {
+    const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    setLogs((prev) => [...prev, { id: logSeq.current++, kind, text, time }]);
+  }, []);
+
+  const handleStartSync = useCallback(async () => {
+    if (syncing) return;
+    setSyncing(true);
+    setLogs([]);
+    appendLog(
+      "status",
+      `发起同步任务（回溯 ${days} 天，重新同步已读=${includeSynced ? "是" : "否"}）...`
+    );
+
+    try {
+      const res = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          days: Number(days) || 30,
+          limit: 30,
+          includeSynced,
+        }),
+      });
+
+      if (!res.body) {
+        appendLog("error", "服务端未返回流式响应");
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() ?? "";
+
+        for (const chunk of parts) {
+          const line = chunk.split("\n").find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          try {
+            const evt = JSON.parse(line.slice(6)) as SyncStreamEvent;
+            if (evt.type === "status") {
+              appendLog("status", evt.message);
+            } else if (evt.type === "tool_use") {
+              appendLog(
+                "tool",
+                `调用 MCP 工具：${evt.tool} ${evt.input ? JSON.stringify(evt.input).slice(0, 120) : ""}`
+              );
+            } else if (evt.type === "assistant") {
+              appendLog("assistant", evt.text);
+            } else if (evt.type === "done") {
+              const usageStr = evt.usage
+                ? ` · 模型 ${evt.usage.model ?? "默认"} · Token ${formatTokens(
+                    evt.usage.inputTokens
+                  )} in / ${formatTokens(evt.usage.outputTokens)} out${
+                    evt.usage.costUsd > 0
+                      ? ` (${formatUsd(evt.usage.costUsd)})`
+                      : ""
+                  }`
+                : "";
+              appendLog(
+                "done",
+                `同步完成！共处理 ${evt.emailsSynced} 封邮件，提取 ${evt.transactionsSaved} 笔交易${usageStr}`
+              );
+              await loadAllState();
+              onDataMutated();
+            } else if (evt.type === "error") {
+              appendLog("error", evt.message);
+            }
+          } catch {
+            // ignore malformed sse frame
+          }
+        }
+      }
+    } catch (err) {
+      appendLog(
+        "error",
+        err instanceof Error ? err.message : "同步请求发生网络错误"
+      );
+    } finally {
+      setSyncing(false);
+      await loadAllState();
+    }
+  }, [syncing, days, includeSynced, appendLog, loadAllState, onDataMutated]);
+
+  useEffect(() => {
+    if (autoTriggerKey !== lastAutoKey.current) {
+      lastAutoKey.current = autoTriggerKey;
+      handleStartSync();
+    }
+  }, [autoTriggerKey, handleStartSync]);
+
+  async function handleTestImap() {
+    setTestingImap(true);
+    setImapTestResult(null);
+    try {
+      const res = await fetch("/api/imap/test", { method: "POST" });
+      const data = await res.json();
+      if (data.ok) {
+        setImapTestResult({
+          ok: true,
+          message: `连接成功（${data.emailMasked ?? "QQ邮箱"}），收件箱共 ${data.totalInbox} 封，近30天匹配《每日信用管家》${data.matchingCount} 封${
+            data.latestDate
+              ? `，最新一封于 ${formatChinaDateTime(data.latestDate) || data.latestDate.slice(0, 10)}`
+              : ""
+          }。`,
+        });
+      } else {
+        setImapTestResult({
+          ok: false,
+          message: data.error || "连接测试失败",
+        });
+      }
+    } catch {
+      setImapTestResult({ ok: false, message: "测试请求失败，请检查服务端状态" });
+    } finally {
+      setTestingImap(false);
+    }
+  }
+
+  async function handleFetchModels(forceRefresh = false) {
+    setLoadingModels(true);
+    setModelError(null);
+    try {
+      const res = await fetch(
+        `/api/ai/models${forceRefresh ? "?refresh=1" : ""}`
+      );
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setModelError(data.error || "获取模型列表失败");
+        return;
+      }
+      setSdkDefaultModel(data.defaultModel ?? null);
+      setAvailableModels(data.models ?? []);
+    } catch {
+      setModelError("请求模型列表失败，请检查服务端状态");
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+
+  async function handleSaveModels() {
+    setSavingModels(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sync_model: settings.sync_model,
+          chat_model: settings.chat_model,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error || "保存模型配置失败" });
+        return;
+      }
+      if (data.settings) setSettings(data.settings);
+      setFeedback({ type: "ok", text: "AI 模型配置已保存，下次同步或对话时生效。" });
+    } catch {
+      setFeedback({ type: "err", text: "保存模型配置请求失败" });
+    } finally {
+      setSavingModels(false);
+    }
+  }
+
+  async function handleSaveSettings() {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error || "保存失败" });
+        return;
+      }
+      if (data.settings) setSettings(data.settings);
+      if (data.cron) setCronActive(Boolean(data.cron.active));
+      setFeedback({ type: "ok", text: "配置已保存，定时任务已即时生效。" });
+    } catch {
+      setFeedback({ type: "err", text: "保存请求失败" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCopyText(label: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(label);
+      setTimeout(() => setCopiedKey((k) => (k === label ? null : k)), 1800);
+    } catch {
+      // ignore clipboard permission errors
+    }
+  }
+
+  async function handleStartTotpSetup() {
+    setTotpBusy(true);
+    setTotpError(null);
+    setRecoveryCodes(null);
+    try {
+      const res = await fetch("/api/auth/2fa/setup", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setTotpError(data.error || "生成绑定二维码失败");
+        return;
+      }
+      setTotpSetup({
+        secret: data.secret,
+        qrDataUrl: data.qrDataUrl,
+        otpauthUrl: data.otpauthUrl,
+      });
+      setTotpConfirmCode("");
+    } catch {
+      setTotpError("请求失败，请检查服务端状态");
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function handleConfirmEnableTotp(e: React.FormEvent) {
+    e.preventDefault();
+    setTotpBusy(true);
+    setTotpError(null);
+    try {
+      const res = await fetch("/api/auth/2fa/enable", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: totpConfirmCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setTotpError(data.error || "验证失败");
+        return;
+      }
+      setTotpSetup(null);
+      setTotpConfirmCode("");
+      setRecoveryCodes(data.recoveryCodes ?? []);
+      setFeedback({ type: "ok", text: "两步验证（TOTP）已成功开启，请妥善保存备用恢复码。" });
+      await loadAllState();
+    } catch {
+      setTotpError("启用请求失败，请重试");
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function handleManageTotpAction(e: React.FormEvent) {
+    e.preventDefault();
+    if (totpActionMode === "none") return;
+    setTotpBusy(true);
+    setTotpError(null);
+    try {
+      const endpoint =
+        totpActionMode === "regenerate"
+          ? "/api/auth/2fa/recovery"
+          : "/api/auth/2fa/disable";
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: totpManageCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setTotpError(data.error || "操作失败");
+        return;
+      }
+      if (totpActionMode === "regenerate") {
+        setRecoveryCodes(data.recoveryCodes ?? []);
+        setFeedback({ type: "ok", text: "已重新生成 8 个一次性备用恢复码，旧恢复码已作废。" });
+      } else {
+        setRecoveryCodes(null);
+        setFeedback({ type: "ok", text: "已关闭两步验证。" });
+      }
+      setTotpActionMode("none");
+      setTotpManageCode("");
+      await loadAllState();
+    } catch {
+      setTotpError("请求失败，请稍后重试");
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  const effectiveSyncModel =
+    settings.sync_model.trim() ||
+    aiUsage?.lastSyncModel ||
+    sdkDefaultModel ||
+    "SDK 默认";
+  const effectiveChatModel =
+    settings.chat_model.trim() ||
+    aiUsage?.lastChatModel ||
+    sdkDefaultModel ||
+    "SDK 默认";
+
+  const modelOptionList: CodebuddyModelOption[] = (() => {
+    const map = new Map<string, CodebuddyModelOption>();
+    for (const m of availableModels) {
+      map.set(m.id, m);
+    }
+    for (const id of [
+      sdkDefaultModel,
+      settings.sync_model.trim(),
+      settings.chat_model.trim(),
+      aiUsage?.lastSyncModel,
+      aiUsage?.lastChatModel,
+    ]) {
+      if (id && !map.has(id)) {
+        map.set(id, { id, name: id });
+      }
+    }
+    return Array.from(map.values());
+  })();
+
+  return (
+    <div className="space-y-14 sm:space-y-16">
+      <PageHeader
+        eyebrow="设置"
+        title="同步、模型与规则"
+      />
+
+      <AnimatePresence initial={false}>
+        {feedback && (
+          <motion.div
+            key={feedback.text}
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+          >
+            <Alert
+              variant={feedback.type === "err" ? "destructive" : "default"}
+              className={
+                feedback.type === "ok"
+                  ? "border-[#D2DFCA] bg-sage-soft text-sage"
+                  : undefined
+              }
+            >
+              <CheckCircle2 className="size-4" />
+              <AlertDescription
+                className={feedback.type === "ok" ? "text-sage" : undefined}
+              >
+                {feedback.text}
+              </AlertDescription>
+            </Alert>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 1. Sync & Connectors */}
+      <Section
+        id="sync-section"
+        title="账单同步与连接"
+      >
+        <div className="space-y-6">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card>
+              <CardHeader className="px-4 pb-3 sm:px-6">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
+                    <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-foreground/80">
+                      <Mail className="size-3.5" />
+                    </span>
+                    QQ 邮箱 IMAP 连接器
+                  </CardTitle>
+                  {env?.qqEmailConfigured && env?.qqAuthCodeConfigured ? (
+                    <Badge className="border-[#D2DFCA] bg-sage-soft text-sage hover:bg-sage-soft">
+                      已配置
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary">待配置</Badge>
+                  )}
+                </div>
+                <CardDescription>
+                  {env?.qqEmailMasked
+                    ? `当前账号：${env.qqEmailMasked}（imap.qq.com:993）`
+                    : "请在环境变量中配置 QQ_EMAIL 与 QQ_IMAP_AUTH_CODE"}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 px-4 sm:px-6">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full rounded-full sm:w-auto"
+                  onClick={handleTestImap}
+                  disabled={testingImap}
+                >
+                  {testingImap ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      正在测试 IMAP 连通性...
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="size-4" />
+                      测试邮箱连接（不消耗 Token）
+                    </>
+                  )}
+                </Button>
+
+                {imapTestResult && (
+                  <Alert variant={imapTestResult.ok ? "default" : "destructive"}>
+                    {imapTestResult.ok ? (
+                      <CheckCircle2 className="size-4 text-sage" />
+                    ) : (
+                      <XCircle className="size-4" />
+                    )}
+                    <AlertTitle>
+                      {imapTestResult.ok ? "IMAP 连接正常" : "IMAP 连接失败"}
+                    </AlertTitle>
+                    <AlertDescription>{imapTestResult.message}</AlertDescription>
+                  </Alert>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="px-4 pb-3 sm:px-6">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
+                    <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
+                      <Bot className="size-3.5" />
+                    </span>
+                    CodeBuddy Agent SDK
+                  </CardTitle>
+                  {env?.codebuddyKeyConfigured ? (
+                    <Badge className="border-[#D2DFCA] bg-sage-soft text-sage hover:bg-sage-soft">
+                      已就绪
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary">未配置 Key</Badge>
+                  )}
+                </div>
+                <CardDescription className="flex flex-wrap items-center gap-1.5">
+                  <span>进程内 MCP（cmb_mail）· 当前同步模型：</span>
+                  <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                    {effectiveSyncModel}
+                  </code>
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="px-4 sm:px-6">
+                <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                  <div className="flex items-center justify-between gap-3 sm:justify-start">
+                    <Select
+                      value={days}
+                      onValueChange={setDays}
+                      disabled={syncing}
+                    >
+                      <SelectTrigger className="w-[140px] rounded-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="7">回溯近 7 天</SelectItem>
+                        <SelectItem value="30">回溯近 30 天</SelectItem>
+                        <SelectItem value="90">回溯近 90 天</SelectItem>
+                        <SelectItem value="365">回溯近 365 天</SelectItem>
+                      </SelectContent>
+                    </Select>
+
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        id="include-synced"
+                        checked={includeSynced}
+                        onCheckedChange={setIncludeSynced}
+                        disabled={syncing}
+                      />
+                      <Label
+                        htmlFor="include-synced"
+                        className="cursor-pointer text-xs"
+                      >
+                        重扫已同步
+                      </Label>
+                    </div>
+                  </div>
+
+                  <Button
+                    onClick={handleStartSync}
+                    disabled={syncing}
+                    className="w-full rounded-full px-5 sm:ml-auto sm:w-auto"
+                  >
+                    {syncing ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        同步解析中...
+                      </>
+                    ) : (
+                      <>
+                        <Play className="size-4" />
+                        开始 AI 同步
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Live SSE Log Console */}
+          <Card>
+            <CardHeader className="px-4 pb-3 sm:px-6">
+              <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
+                <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-foreground/80">
+                  <Terminal className="size-3.5" />
+                </span>
+                <span>实时同步日志（Agent SDK + MCP 工具流）</span>
+                {syncing && (
+                  <span className="relative ml-0.5 flex size-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
+                    <span className="relative inline-flex size-2 rounded-full bg-brand" />
+                  </span>
+                )}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-4 sm:px-6">
+              <ScrollArea className="h-[220px] rounded-xl border border-[#2D2C29] bg-[#191918] p-3.5 font-mono text-xs text-[#ECEAE2] sm:p-4">
+                {logs.length === 0 ? (
+                  <div className="text-[#9E9B92]">
+                    点击“开始 AI 同步”后，这里将实时显示 Agent 检索 QQ 邮箱、使用的模型、调用 MCP 工具以及本次 Token 消耗。
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {logs.map((log) => (
+                      <motion.div
+                        key={log.id}
+                        initial={{ opacity: 0, x: -6 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+                        className="flex min-w-0 gap-2 leading-relaxed"
+                      >
+                        <span className="shrink-0 text-[#8A877E]">
+                          [{log.time}]
+                        </span>
+                        <span
+                          className={`min-w-0 break-words break-all ${
+                            log.kind === "error"
+                              ? "text-[#E57D73]"
+                              : log.kind === "done"
+                                ? "font-semibold text-[#9BB884]"
+                                : log.kind === "tool"
+                                  ? "text-[#89B4D8]"
+                                  : log.kind === "assistant"
+                                    ? "whitespace-pre-wrap break-normal text-[#E5987B]"
+                                    : "text-[#E8E6DC]"
+                          }`}
+                        >
+                          {log.text}
+                        </span>
+                      </motion.div>
+                    ))}
+                  </div>
+                )}
+              </ScrollArea>
+            </CardContent>
+          </Card>
+
+          {/* Synced Emails & Run History */}
+          <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
+            <Card>
+              <CardHeader className="px-4 sm:px-6">
+                <CardTitle className="font-serif text-lg font-medium">
+                  已同步账单邮件
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 sm:px-6">
+                {/* Mobile list */}
+                <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
+                  {loadingHistory && syncedEmails.length === 0 ? (
+                    Array.from({ length: 4 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between gap-2 p-3"
+                      >
+                        <div className="space-y-1.5">
+                          <Skeleton className="h-3.5 w-20" />
+                          <Skeleton className="h-3 w-28" />
+                        </div>
+                        <div className="space-y-1.5 text-right">
+                          <Skeleton className="ml-auto h-3.5 w-10" />
+                          <Skeleton className="ml-auto h-3 w-16" />
+                        </div>
+                      </div>
+                    ))
+                  ) : syncedEmails.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-muted-foreground">
+                      暂无已同步邮件
+                    </div>
+                  ) : (
+                    syncedEmails.slice(0, 10).map((mail) => (
+                      <div
+                        key={mail.uid}
+                        className="flex items-center justify-between gap-2 p-3 text-xs"
+                      >
+                        <div>
+                          <div className="font-medium">
+                            {mail.statement_date ??
+                              mail.email_date?.slice(0, 10) ??
+                              "--"}
+                          </div>
+                          {mail.email_date && (
+                            <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                              邮件{" "}
+                              {formatChinaDateTime(mail.email_date, {
+                                includeYear: false,
+                              }) || mail.email_date.slice(0, 10)}
+                            </div>
+                          )}
+                          <div className="mt-0.5 text-muted-foreground">
+                            可用额度：
+                            {mail.available_credit !== null
+                              ? `¥${mail.available_credit.toLocaleString("zh-CN", {
+                                  minimumFractionDigits: 2,
+                                })}`
+                              : "--"}
+                          </div>
+                        </div>
+                        <div className="text-right tabular-nums">
+                          <div className="font-medium">{mail.tx_count} 笔</div>
+                          <div className="text-muted-foreground">
+                            积分 {mail.points_balance ?? "--"}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>账单日期</TableHead>
+                        <TableHead>可用额度</TableHead>
+                        <TableHead>积分</TableHead>
+                        <TableHead className="text-right">明细数</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {loadingHistory && syncedEmails.length === 0 ? (
+                        Array.from({ length: 4 }).map((_, idx) => (
+                          <TableRow key={idx}>
+                            <TableCell>
+                              <Skeleton className="h-3.5 w-20" />
+                            </TableCell>
+                            <TableCell>
+                              <Skeleton className="h-3.5 w-24" />
+                            </TableCell>
+                            <TableCell>
+                              <Skeleton className="h-3.5 w-14" />
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Skeleton className="ml-auto h-3.5 w-10" />
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : syncedEmails.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={4}
+                            className="py-6 text-center text-muted-foreground"
+                          >
+                            暂无已同步邮件
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        syncedEmails.slice(0, 10).map((mail) => (
+                          <TableRow key={mail.uid}>
+                            <TableCell className="text-xs font-medium">
+                              <div>
+                                {mail.statement_date ??
+                                  mail.email_date?.slice(0, 10) ??
+                                  "--"}
+                              </div>
+                              {mail.email_date && (
+                                <div className="text-[11px] font-normal text-muted-foreground tabular-nums">
+                                  邮件{" "}
+                                  {formatChinaDateTime(mail.email_date, {
+                                    includeYear: false,
+                                  }) || mail.email_date.slice(0, 10)}
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-xs tabular-nums">
+                              {mail.available_credit !== null
+                                ? `¥${mail.available_credit.toLocaleString("zh-CN", {
+                                    minimumFractionDigits: 2,
+                                  })}`
+                                : "--"}
+                            </TableCell>
+                            <TableCell className="text-xs tabular-nums">
+                              {mail.points_balance ?? "--"}
+                            </TableCell>
+                            <TableCell className="text-right text-xs tabular-nums">
+                              {mail.tx_count} 笔
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="px-4 sm:px-6">
+                <CardTitle className="font-serif text-lg font-medium">
+                  同步任务执行记录
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 sm:px-6">
+                {/* Mobile list */}
+                <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
+                  {loadingHistory && syncRuns.length === 0 ? (
+                    Array.from({ length: 4 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between gap-2 p-3"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <Skeleton className="h-4 w-14 rounded-full" />
+                            <Skeleton className="h-4 w-10 rounded-full" />
+                          </div>
+                          <Skeleton className="h-3 w-28" />
+                        </div>
+                        <Skeleton className="h-3.5 w-16" />
+                      </div>
+                    ))
+                  ) : syncRuns.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-muted-foreground">
+                      暂无同步任务执行记录
+                    </div>
+                  ) : (
+                    syncRuns.slice(0, 10).map((run) => {
+                      const runTokens =
+                        (run.input_tokens ?? 0) + (run.output_tokens ?? 0);
+                      return (
+                        <div
+                          key={run.id}
+                          className="flex items-center justify-between gap-2 p-3 text-xs"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <Badge variant="outline" className="text-[10px]">
+                                {run.trigger_type === "cron"
+                                  ? "定时"
+                                  : "手动"}
+                              </Badge>
+                              <Badge
+                                className={`text-[10px] ${
+                                  run.status === "success"
+                                    ? "border-[#D2DFCA] bg-sage-soft text-sage hover:bg-sage-soft"
+                                    : run.status === "error"
+                                      ? "border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/10"
+                                      : ""
+                                }`}
+                                variant={
+                                  run.status === "running"
+                                    ? "secondary"
+                                    : "outline"
+                                }
+                              >
+                                {run.status === "success"
+                                  ? "成功"
+                                  : run.status === "error"
+                                    ? "失败"
+                                    : "运行中"}
+                              </Badge>
+                              {run.model && (
+                                <span className="truncate font-mono text-[10px] text-muted-foreground">
+                                  {run.model}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-muted-foreground tabular-nums">
+                              {run.started_at}
+                            </div>
+                          </div>
+                          <div className="text-right text-muted-foreground tabular-nums">
+                            <div>
+                              {run.emails_synced} 封 / {run.transactions_saved} 笔
+                            </div>
+                            {runTokens > 0 && (
+                              <div className="font-mono text-[10px]">
+                                {formatTokens(runTokens)} tok
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>状态</TableHead>
+                        <TableHead>模型</TableHead>
+                        <TableHead>结果 / Token</TableHead>
+                        <TableHead className="text-right">开始时间</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {loadingHistory && syncRuns.length === 0 ? (
+                        Array.from({ length: 4 }).map((_, idx) => (
+                          <TableRow key={idx}>
+                            <TableCell>
+                              <Skeleton className="h-5 w-20 rounded-full" />
+                            </TableCell>
+                            <TableCell>
+                              <Skeleton className="h-3.5 w-24" />
+                            </TableCell>
+                            <TableCell>
+                              <Skeleton className="h-3.5 w-20" />
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Skeleton className="ml-auto h-3.5 w-24" />
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : syncRuns.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={4}
+                            className="py-6 text-center text-muted-foreground"
+                          >
+                            暂无同步任务执行记录
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        syncRuns.slice(0, 10).map((run) => {
+                          const runTokens =
+                            (run.input_tokens ?? 0) + (run.output_tokens ?? 0);
+                          return (
+                            <TableRow key={run.id}>
+                              <TableCell className="text-xs">
+                                <div className="flex items-center gap-1.5">
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {run.trigger_type === "cron"
+                                      ? "定时"
+                                      : "手动"}
+                                  </Badge>
+                                  <Badge
+                                    className={
+                                      run.status === "success"
+                                        ? "border-[#D2DFCA] bg-sage-soft text-sage hover:bg-sage-soft"
+                                        : run.status === "error"
+                                          ? "border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/10"
+                                          : ""
+                                    }
+                                    variant={
+                                      run.status === "running"
+                                        ? "secondary"
+                                        : "outline"
+                                    }
+                                  >
+                                    {run.status === "success"
+                                      ? "成功"
+                                      : run.status === "error"
+                                        ? "失败"
+                                        : "运行中"}
+                                  </Badge>
+                                </div>
+                              </TableCell>
+                              <TableCell className="max-w-[120px] truncate font-mono text-[11px] text-muted-foreground">
+                                {run.model || "--"}
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground tabular-nums">
+                                <div>
+                                  {run.emails_synced} 封 / {run.transactions_saved} 笔
+                                </div>
+                                {runTokens > 0 && (
+                                  <div className="font-mono text-[10px]">
+                                    {formatTokens(runTokens)} tok
+                                    {run.cost_usd > 0
+                                      ? ` · ${formatUsd(run.cost_usd)}`
+                                      : ""}
+                                  </div>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right text-xs tabular-nums text-muted-foreground">
+                                {run.started_at.slice(5)}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </Section>
+
+      {/* 2. AI Model & Token Usage */}
+      <Section
+        id="ai-usage-section"
+        title="AI 模型与 Token 消耗"
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full rounded-full sm:w-auto"
+            onClick={() => handleFetchModels(true)}
+            disabled={loadingModels}
+          >
+            {loadingModels ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin" />
+                正在探测 SDK 模型...
+              </>
+            ) : (
+              <>
+                <Cpu className="size-3.5 text-brand-deep" />
+                拉取 SDK 可用模型（不消耗 Token）
+              </>
+            )}
+          </Button>
+        }
+      >
+        <div className="space-y-10">
+          {/* 4 borderless editorial stats */}
+          <div className="grid grid-cols-2 gap-x-6 gap-y-8 lg:grid-cols-4">
+            <div className="min-w-0">
+              <p className="text-sm text-muted-foreground">累计总 Token</p>
+              <div className="mt-2 font-serif text-2xl font-medium tracking-tight tabular-nums text-foreground sm:text-3xl">
+                <AnimatedNumber
+                  value={aiUsage?.totals.totalTokens ?? 0}
+                  format={(n) => formatTokens(n)}
+                />
+              </div>
+              <p className="mt-1.5 truncate text-xs text-muted-foreground">
+                输入 {formatTokens(aiUsage?.totals.inputTokens ?? 0)} · 输出{" "}
+                {formatTokens(aiUsage?.totals.outputTokens ?? 0)}
+                {(aiUsage?.totals.cacheReadTokens ?? 0) > 0
+                  ? ` · 缓存 ${formatTokens(aiUsage?.totals.cacheReadTokens ?? 0)}`
+                  : ""}
+              </p>
+            </div>
+
+            <div className="min-w-0 lg:border-l lg:border-border lg:pl-8">
+              <p className="text-sm text-muted-foreground">累计估算费用</p>
+              <div className="mt-2 font-serif text-2xl font-medium tracking-tight tabular-nums text-foreground sm:text-3xl">
+                {formatUsd(aiUsage?.totals.totalCostUsd ?? 0)}
+              </div>
+              <p className="mt-1.5 truncate text-xs text-muted-foreground">
+                同步 {aiUsage?.totals.syncCalls ?? 0} 次 · 问答{" "}
+                {aiUsage?.totals.chatCalls ?? 0} 次
+              </p>
+            </div>
+
+            <div className="min-w-0 lg:border-l lg:border-border lg:pl-8">
+              <p className="text-sm text-muted-foreground">邮件同步模型</p>
+              <div className="mt-2 truncate font-mono text-base font-medium text-foreground sm:text-lg">
+                {effectiveSyncModel}
+              </div>
+              <p className="mt-1.5 truncate text-xs text-muted-foreground">
+                {settings.sync_model.trim()
+                  ? "已手动指定"
+                  : aiUsage?.lastSyncModel
+                    ? "上次同步由 SDK 分配"
+                    : "跟随 SDK 默认配置"}
+              </p>
+            </div>
+
+            <div className="min-w-0 lg:border-l lg:border-border lg:pl-8">
+              <p className="text-sm text-muted-foreground">AI 问答模型</p>
+              <div className="mt-2 truncate font-mono text-base font-medium text-foreground sm:text-lg">
+                {effectiveChatModel}
+              </div>
+              <p className="mt-1.5 truncate text-xs text-muted-foreground">
+                {settings.chat_model.trim()
+                  ? "已手动指定"
+                  : aiUsage?.lastChatModel
+                    ? "上次问答由 SDK 分配"
+                    : "跟随 SDK 默认配置"}
+              </p>
+            </div>
+          </div>
+
+          {modelError && (
+            <Alert variant="destructive">
+              <XCircle className="size-4" />
+              <AlertDescription>{modelError}</AlertDescription>
+            </Alert>
+          )}
+
+          {/* Model picker card */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
+                <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
+                  <Cpu className="size-3.5" />
+                </span>
+                模型路由配置
+              </CardTitle>
+              {sdkDefaultModel && (
+                <CardDescription>
+                  SDK 默认：{sdkDefaultModel} · {availableModels.length} 个可用模型
+                </CardDescription>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid gap-5 md:grid-cols-2">
+                <div className="space-y-2.5">
+                  <Label htmlFor="sync-model-input">邮件同步模型（sync_model）</Label>
+                  {modelOptionList.length > 0 && (
+                    <Select
+                      value={
+                        settings.sync_model.trim() || DEFAULT_MODEL_SENTINEL
+                      }
+                      onValueChange={(v) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          sync_model: v === DEFAULT_MODEL_SENTINEL ? "" : v,
+                        }))
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="跟随 SDK 默认模型" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={DEFAULT_MODEL_SENTINEL}>
+                          跟随 SDK 默认{sdkDefaultModel ? ` (${sdkDefaultModel})` : ""}
+                        </SelectItem>
+                        {modelOptionList.map((m) => (
+                          <SelectItem key={m.id} value={m.id}>
+                            {m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  <Input
+                    id="sync-model-input"
+                    value={settings.sync_model}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        sync_model: e.target.value,
+                      }))
+                    }
+                    placeholder="留空使用 SDK 默认，或填入模型 ID"
+                    className="font-mono text-xs"
+                  />
+                </div>
+
+                <div className="space-y-2.5">
+                  <Label htmlFor="chat-model-input">
+                    AI 账单助手模型（chat_model）
+                  </Label>
+                  {modelOptionList.length > 0 && (
+                    <Select
+                      value={
+                        settings.chat_model.trim() || DEFAULT_MODEL_SENTINEL
+                      }
+                      onValueChange={(v) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          chat_model: v === DEFAULT_MODEL_SENTINEL ? "" : v,
+                        }))
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="跟随 SDK 默认模型" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={DEFAULT_MODEL_SENTINEL}>
+                          跟随 SDK 默认{sdkDefaultModel ? ` (${sdkDefaultModel})` : ""}
+                        </SelectItem>
+                        {modelOptionList.map((m) => (
+                          <SelectItem key={m.id} value={m.id}>
+                            {m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  <Input
+                    id="chat-model-input"
+                    value={settings.chat_model}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        chat_model: e.target.value,
+                      }))
+                    }
+                    placeholder="留空使用 SDK 默认，或填入模型 ID"
+                    className="font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <Button
+                  onClick={handleSaveModels}
+                  disabled={savingModels}
+                  className="w-full rounded-full px-5 sm:w-auto"
+                >
+                  <Save className="size-4" />
+                  {savingModels ? "保存中..." : "保存模型配置"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Recent AI usage logs */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-serif text-lg font-medium">
+                近期 AI 调用与 Token 明细
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>场景</TableHead>
+                      <TableHead>模型</TableHead>
+                      <TableHead>摘要</TableHead>
+                      <TableHead className="text-right">输入 / 输出 / 缓存</TableHead>
+                      <TableHead className="text-right">费用 / 耗时</TableHead>
+                      <TableHead className="text-right">时间</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {!aiUsage || aiUsage.recentLogs.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={6}
+                          className="py-6 text-center text-muted-foreground"
+                        >
+                          暂无 AI 调用记录（执行一次同步或向 AI 助手提问后自动记录）
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      aiUsage.recentLogs.slice(0, 12).map((item) => (
+                        <TableRow key={item.id}>
+                          <TableCell className="text-xs">
+                            <Badge
+                              variant={
+                                item.scene === "sync" ? "secondary" : "outline"
+                              }
+                            >
+                              {item.scene === "sync" ? "邮件同步" : "AI 问答"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="max-w-[140px] truncate font-mono text-xs text-foreground">
+                            {item.model || "--"}
+                          </TableCell>
+                          <TableCell className="max-w-[200px] truncate text-xs text-muted-foreground">
+                            {item.summary || "--"}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs tabular-nums">
+                            {formatTokens(item.input_tokens)} /{" "}
+                            {formatTokens(item.output_tokens)}
+                            {item.cache_read_tokens > 0
+                              ? ` / ${formatTokens(item.cache_read_tokens)}`
+                              : ""}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">
+                            {formatUsd(item.cost_usd)} ·{" "}
+                            {(item.duration_ms / 1000).toFixed(1)}s
+                          </TableCell>
+                          <TableCell className="text-right text-xs tabular-nums text-muted-foreground">
+                            {item.created_at.slice(5)}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* Mobile list */}
+              <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
+                {!aiUsage || aiUsage.recentLogs.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-muted-foreground">
+                    暂无 AI 调用记录
+                  </div>
+                ) : (
+                  aiUsage.recentLogs.slice(0, 10).map((item) => (
+                    <div key={item.id} className="space-y-1.5 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Badge
+                            variant={
+                              item.scene === "sync" ? "secondary" : "outline"
+                            }
+                            className="text-[10px]"
+                          >
+                            {item.scene === "sync" ? "同步" : "问答"}
+                          </Badge>
+                          <span className="truncate font-mono text-[11px] font-medium">
+                            {item.model || "--"}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                          {formatUsd(item.cost_usd)}
+                        </span>
+                      </div>
+                      {item.summary && (
+                        <p className="truncate text-muted-foreground">
+                          {item.summary}
+                        </p>
+                      )}
+                      <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-muted-foreground">
+                        <span>
+                          {formatTokens(item.input_tokens)} in /{" "}
+                          {formatTokens(item.output_tokens)} out
+                        </span>
+                        <span>{item.created_at.slice(5)}</span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </Section>
+
+      {/* 3. Cron & Mail Rules */}
+      <Section
+        id="rules-section"
+        title="定时任务与邮件规则"
+      >
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card className="h-full">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
+                <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-foreground/80">
+                  <Clock className="size-3.5" />
+                </span>
+                自动同步定时任务（北京时间）
+              </CardTitle>
+              <CardDescription>
+                当前调度器：{cronActive ? "运行中" : "已暂停"}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between rounded-xl border border-border/60 bg-secondary/55 p-3.5">
+                <Label className="text-sm">启用每日自动同步</Label>
+                <Switch
+                  checked={settings.cron_enabled === "true"}
+                  onCheckedChange={(checked) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      cron_enabled: checked ? "true" : "false",
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="cron-expr">Cron 表达式（Asia/Shanghai）</Label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    id="cron-expr"
+                    value={settings.cron_expression}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        cron_expression: e.target.value,
+                      }))
+                    }
+                    placeholder="0 17 * * *"
+                    className="font-mono"
+                  />
+                  <Select
+                    value={settings.cron_expression}
+                    onValueChange={(v) =>
+                      setSettings((prev) => ({ ...prev, cron_expression: v }))
+                    }
+                  >
+                    <SelectTrigger className="w-full sm:w-[150px]">
+                      <SelectValue placeholder="常用预设" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="30 16 * * *">每天 16:30</SelectItem>
+                      <SelectItem value="0 17 * * *">每天 17:00</SelectItem>
+                      <SelectItem value="30 17 * * *">每天 17:30</SelectItem>
+                      <SelectItem value="0 20 * * *">每天 20:00</SelectItem>
+                      <SelectItem value="0 17,21 * * *">下午5点 & 晚9点</SelectItem>
+                      <SelectItem value="0 9 * * *">每天 09:00</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="sync-days">默认回溯天数</Label>
+                <Input
+                  id="sync-days"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={settings.default_sync_days}
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      default_sync_days: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="h-full">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
+                <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
+                  <Mail className="size-3.5" />
+                </span>
+                邮件匹配规则与环境变量状态
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="mail-sender">发件人地址匹配</Label>
+                <Input
+                  id="mail-sender"
+                  value={settings.mail_sender}
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      mail_sender: e.target.value,
+                    }))
+                  }
+                  placeholder="ccsvc@message.cmbchina.com"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="mail-subject">邮件主题关键词</Label>
+                <Input
+                  id="mail-subject"
+                  value={settings.mail_subject}
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      mail_subject: e.target.value,
+                    }))
+                  }
+                  placeholder="每日信用管家"
+                />
+              </div>
+
+              <Separator />
+
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-xl border border-border/60 bg-secondary/55 p-3">
+                  <div className="font-mono text-[11px] text-muted-foreground">
+                    QQ_EMAIL
+                  </div>
+                  <div className="mt-1 font-medium text-foreground">
+                    {loadingSettings && !env ? (
+                      <Skeleton className="mt-0.5 h-4 w-24" />
+                    ) : (
+                      env?.qqEmailMasked ?? "未配置"
+                    )}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border/60 bg-secondary/55 p-3">
+                  <div className="font-mono text-[11px] text-muted-foreground">
+                    CODEBUDDY_API_KEY
+                  </div>
+                  <div className="mt-1 font-medium text-foreground">
+                    {loadingSettings && !env ? (
+                      <Skeleton className="mt-0.5 h-4 w-16" />
+                    ) : env?.codebuddyKeyConfigured ? (
+                      "已配置"
+                    ) : (
+                      "未配置"
+                    )}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border/60 bg-secondary/55 p-3">
+                  <div className="font-mono text-[11px] text-muted-foreground">
+                    QQ_IMAP_AUTH_CODE
+                  </div>
+                  <div className="mt-1 font-medium text-foreground">
+                    {loadingSettings && !env ? (
+                      <Skeleton className="mt-0.5 h-4 w-16" />
+                    ) : env?.qqAuthCodeConfigured ? (
+                      "已配置"
+                    ) : (
+                      "未配置"
+                    )}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border/60 bg-secondary/55 p-3">
+                  <div className="text-[11px] text-muted-foreground">
+                    访问密码保护
+                  </div>
+                  <div className="mt-1 font-medium text-foreground">
+                    {loadingSettings && !env ? (
+                      <Skeleton className="mt-0.5 h-4 w-20" />
+                    ) : env?.accessPasswordEnabled ? (
+                      "已开启"
+                    ) : (
+                      "未开启（本地模式）"
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <Button
+                onClick={handleSaveSettings}
+                disabled={saving}
+                className="w-full rounded-full"
+              >
+                <Save className="size-4" />
+                {saving ? "保存中..." : "保存调度与邮件规则"}
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </Section>
+
+      {/* 4. Security & Two-Factor Authentication (TOTP) */}
+      <Section
+        id="security-section"
+        title="安全与两步验证（2FA）"
+      >
+        <div className="space-y-6">
+          {totpStatus && !totpStatus.authPasswordEnabled && (
+            <Alert className="border-[#E3C9BA] bg-[#FAF1EB] text-[#3D2419]">
+              <AlertTriangle className="size-4 text-brand-deep" />
+              <AlertTitle className="font-medium">
+                当前未设置访问密码（本地免密模式）
+              </AlertTitle>
+              <AlertDescription className="text-xs text-[#5D3F30] sm:text-sm">
+                现在仍可提前扫码绑定两步验证器；待你在 <code className="rounded bg-[#EFE1D8] px-1.5 py-0.5 font-mono text-[11px]">.env</code> 中配置 <code className="rounded bg-[#EFE1D8] px-1.5 py-0.5 font-mono text-[11px]">APP_ACCESS_PASSWORD</code> 并重启后，登录时将自动触发“访问密码 + 6 位动态码”双因子校验。
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
+                  <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
+                    <ShieldCheck className="size-3.5" />
+                  </span>
+                  TOTP 动态口令保护
+                </CardTitle>
+                {totpStatus?.enabled ? (
+                  <Badge className="border-[#D2DFCA] bg-sage-soft text-sage hover:bg-sage-soft">
+                    {totpStatus.source === "env"
+                      ? "已开启（环境变量托管）"
+                      : "已开启 TOTP"}
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary">未开启</Badge>
+                )}
+              </div>
+              {totpStatus?.enabled && (
+                <CardDescription>
+                  {totpStatus.source === "env"
+                    ? "当前通过服务器环境变量 APP_TOTP_SECRET 启用，不支持在网页端直接修改或关闭。"
+                    : `启用时间：${totpStatus.enabledAt ?? "--"} · 剩余可用恢复码：${totpStatus.remainingRecoveryCodes} / 8`}
+                </CardDescription>
+              )}
+            </CardHeader>
+
+            <CardContent className="space-y-5">
+              {totpError && (
+                <Alert variant="destructive">
+                  <XCircle className="size-4" />
+                  <AlertDescription>{totpError}</AlertDescription>
+                </Alert>
+              )}
+
+              {/* Recovery codes display (shown right after enable or regenerate) */}
+              {recoveryCodes && recoveryCodes.length > 0 && (
+                <div className="space-y-3 rounded-xl border border-[#E3C9BA] bg-[#FAF1EB] p-4 text-[#3D2419]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-medium text-sm">
+                      <KeyRound className="size-4 text-brand-deep" />
+                      请立即保存你的 8 个一次性备用恢复码
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 rounded-full border-[#D6B7A5] bg-card px-3 text-xs"
+                      onClick={() =>
+                        handleCopyText("recovery", recoveryCodes.join("\n"))
+                      }
+                    >
+                      <Copy className="size-3" />
+                      {copiedKey === "recovery" ? "已复制" : "复制全部恢复码"}
+                    </Button>
+                  </div>
+                  <p className="text-xs text-[#5D3F30]">
+                    每个恢复码仅可使用一次。当手机丢失或更换设备无法获取动态码时，可用恢复码登录（此处关闭后不再展示明文）。
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {recoveryCodes.map((rc) => (
+                      <code
+                        key={rc}
+                        className="rounded-lg border border-[#E6D5C8] bg-card px-2.5 py-1.5 text-center font-mono text-xs font-medium tracking-wider text-foreground"
+                      >
+                        {rc}
+                      </code>
+                    ))}
+                  </div>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 rounded-full text-xs text-[#5D3F30]"
+                      onClick={() => setRecoveryCodes(null)}
+                    >
+                      我已妥善保存，收起列表
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Not enabled: start setup or confirm QR code */}
+              {!totpStatus?.enabled && !totpSetup && (
+                <Button
+                  type="button"
+                  onClick={handleStartTotpSetup}
+                  disabled={totpBusy}
+                  className="rounded-full px-5"
+                >
+                  {totpBusy ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      正在生成密钥...
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="size-4" />
+                      开启两步验证
+                    </>
+                  )}
+                </Button>
+              )}
+
+              {!totpStatus?.enabled && totpSetup && (
+                <div className="grid gap-6 rounded-xl border border-border bg-secondary/35 p-4 sm:grid-cols-[200px_1fr] sm:p-5">
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-background p-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={totpSetup.qrDataUrl}
+                      alt="两步验证绑定二维码"
+                      width={176}
+                      height={176}
+                      className="size-44 rounded-lg"
+                    />
+                  </div>
+
+                  <form
+                    onSubmit={handleConfirmEnableTotp}
+                    className="flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="text-sm font-medium text-foreground">
+                        第 1 步：使用手机验证器扫码绑定
+                      </div>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        打开 iPhone「密码」App、Google Authenticator 或 Microsoft Authenticator 扫描左侧二维码；若无法扫码，可手动录入下方密钥：
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 truncate rounded-lg border border-border bg-card px-3 py-1.5 font-mono text-xs text-foreground">
+                          {totpSetup.secret}
+                        </code>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="shrink-0 rounded-full"
+                          onClick={() =>
+                            handleCopyText("secret", totpSetup.secret)
+                          }
+                        >
+                          <Copy className="size-3.5" />
+                          {copiedKey === "secret" ? "已复制" : "复制"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <Label htmlFor="totp-confirm-code">
+                        第 2 步：输入验证器显示的 6 位数字完成启用
+                      </Label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          id="totp-confirm-code"
+                          type="text"
+                          inputMode="numeric"
+                          value={totpConfirmCode}
+                          onChange={(e) =>
+                            setTotpConfirmCode(
+                              e.target.value.replace(/\D/g, "").slice(0, 6)
+                            )
+                          }
+                          placeholder="000000"
+                          className="font-mono tracking-[0.25em] sm:w-40"
+                          required
+                        />
+                        <Button
+                          type="submit"
+                          disabled={totpBusy || totpConfirmCode.length < 6}
+                          className="rounded-full px-5"
+                        >
+                          {totpBusy ? (
+                            <>
+                              <Loader2 className="size-4 animate-spin" />
+                              验证中...
+                            </>
+                          ) : (
+                            "验证并启用"
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="rounded-full"
+                          onClick={() => {
+                            setTotpSetup(null);
+                            setTotpConfirmCode("");
+                            setTotpError(null);
+                          }}
+                        >
+                          取消
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {/* Enabled & DB-managed: regenerate recovery codes or disable */}
+              {totpStatus?.enabled && totpStatus.source === "db" && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-2.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full"
+                      onClick={() => {
+                        setTotpActionMode((m) =>
+                          m === "regenerate" ? "none" : "regenerate"
+                        );
+                        setTotpManageCode("");
+                        setTotpError(null);
+                      }}
+                    >
+                      <KeyRound className="size-3.5" />
+                      重新生成恢复码
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full text-destructive hover:bg-destructive/5 hover:text-destructive"
+                      onClick={() => {
+                        setTotpActionMode((m) =>
+                          m === "disable" ? "none" : "disable"
+                        );
+                        setTotpManageCode("");
+                        setTotpError(null);
+                      }}
+                    >
+                      关闭两步验证
+                    </Button>
+                  </div>
+
+                  {totpActionMode !== "none" && (
+                    <form
+                      onSubmit={handleManageTotpAction}
+                      className="space-y-3 rounded-xl border border-border bg-secondary/35 p-4"
+                    >
+                      <Label htmlFor="totp-manage-code" className="text-xs">
+                        {totpActionMode === "regenerate"
+                          ? "请输入当前验证器 6 位动态码以重新生成 8 个恢复码（旧恢复码将立即失效）"
+                          : "请输入当前 6 位动态码或恢复码以确认关闭两步验证"}
+                      </Label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          id="totp-manage-code"
+                          type="text"
+                          value={totpManageCode}
+                          onChange={(e) => setTotpManageCode(e.target.value)}
+                          placeholder={
+                            totpActionMode === "regenerate"
+                              ? "输入 6 位动态码"
+                              : "输入 6 位动态码或 XXXX-XXXX"
+                          }
+                          className="font-mono sm:w-56"
+                          required
+                        />
+                        <Button
+                          type="submit"
+                          variant={
+                            totpActionMode === "disable"
+                              ? "destructive"
+                              : "default"
+                          }
+                          disabled={totpBusy || !totpManageCode.trim()}
+                          className="rounded-full px-5"
+                        >
+                          {totpBusy ? (
+                            <>
+                              <Loader2 className="size-4 animate-spin" />
+                              处理中...
+                            </>
+                          ) : totpActionMode === "regenerate" ? (
+                            "确认重新生成"
+                          ) : (
+                            "确认关闭"
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="rounded-full"
+                          onClick={() => {
+                            setTotpActionMode("none");
+                            setTotpManageCode("");
+                            setTotpError(null);
+                          }}
+                        >
+                          取消
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </Section>
+    </div>
+  );
+}

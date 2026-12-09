@@ -1,36 +1,117 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 招行《每日信用管家》智能账单统计平台
 
-## Getting Started
+基于 **Next.js (App Router) + shadcn/ui + `@tencent-ai/agent-sdk`（方案 B 进程内自定义 QQ 邮箱 MCP）+ SQLite + Docker** 构建的个人信用卡账单管理与统计网站，可一键部署至腾讯云轻量应用服务器。
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## 核心架构
+
+```text
+QQ 邮箱 (imap.qq.com:993)
+   ↓  [node-cron 定时 / 网页手动触发 SSE]
+进程内 MCP Server (cmb_mail)
+   ├── list_unsynced_cmb_emails   (仅检索招行《每日信用管家》，按 UID 去重)
+   ├── read_cmb_email_content     (cheerio 清洗 HTML 噪音，省 Token 防截断)
+   └── save_daily_bill_report     (SHA-256 交易幂等去重，原子写入 SQLite)
+   ↑↓
+CodeBuddy Agent SDK (@tencent-ai/agent-sdk)
+   ↓  [tools: [] 禁用内置危险工具，仅放行上述 MCP 工具]
+SQLite (data/bills.db, WAL 模式)
+   ↓  [SQL 聚合统计，金额零幻觉]
+Next.js + shadcn/ui + Recharts Web 看板 & AI 账单助手
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 一、前期准备（QQ 邮箱与 CodeBuddy Key）
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 1. 开启 QQ 邮箱 IMAP 并获取 16 位授权码
+1. 使用电脑浏览器登录 [QQ 邮箱网页版](https://mail.qq.com)。
+2. 点击顶部 **设置** → **账号与安全**（或 **账户**）。
+3. 向下滚动找到 **POP3/IMAP/SMTP/Exchange/CardDAV/CalDAV 服务**，开启 **IMAP/SMTP 服务** 并按提示完成扫码/短信验证，保存生成的 **16 位授权码**。
+4. **重要坑点**：在同一设置区域找到 **收取选项**，将其从默认的“仅收取最近 30 天的邮件”改为 **“全部邮件”**，否则无法拉取更早的历史账单。
 
-## Learn More
+### 2. 获取 `CODEBUDDY_API_KEY`
+登录腾讯云 / CodeBuddy 控制台获取你的 API Key，用于后端无人值守运行 `@tencent-ai/agent-sdk`。
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 二、本地开发与体验
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+# 1. 复制环境变量并填写配置（不填写也可先启动并用演示数据体验）
+cp .env.example .env
 
-## Deploy on Vercel
+# 2. 安装依赖
+npm install
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+# 3. 启动本地开发服务器
+npm run dev
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+浏览器打开 `http://localhost:3000`：
+- 若暂未填环境变量，可点击页面顶部 **“加载演示数据体验”** 按钮查看完整图表与明细交互。
+- 演示数据使用独立字段 `is_demo = 1` 标记，在 **系统设置** 中可随时一键清理，不会影响真实同步数据。
+
+---
+
+## 三、部署到腾讯云轻量应用服务器（Docker）
+
+### 1. 服务器上准备环境与配置
+确保服务器已安装 Docker 与 Docker Compose，将本项目上传或 `git clone` 到服务器目录后：
+
+```bash
+cd piaogen
+cp .env.example .env
+vim .env
+```
+
+公网部署建议在 `.env` 中务必设置访问密码：
+```env
+CODEBUDDY_API_KEY=你的CodeBuddy_Key
+QQ_EMAIL=你的邮箱@qq.com
+QQ_IMAP_AUTH_CODE=你的16位IMAP授权码
+APP_ACCESS_PASSWORD=请设置一个强访问密码
+```
+
+### 2. 一键构建并启动
+```bash
+docker compose up -d --build
+```
+
+查看运行状态与日志：
+```bash
+docker compose ps
+docker compose logs -f
+```
+
+SQLite 数据库文件会持久化保存在宿主机的 `./data/bills.db`，升级镜像或重启容器不会丢失账单数据。
+
+### 3. （推荐）配置 Nginx HTTPS 反向代理
+在腾讯云轻量服务器控制台防火墙放行 `80`/`443` 端口（建议不要直接暴露 `3000` 端口给公网，仅通过 Nginx 反代）：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name bills.yourdomain.com;
+
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 支持同步中心与 AI 助手的 SSE 流式响应
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+配置 HTTPS 后，可在 `.env` 中将 `COOKIE_SECURE=true` 并执行 `docker compose up -d` 重启生效。

@@ -1,0 +1,563 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { motion } from "motion/react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { ArrowRight } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AnimatedNumber,
+  EASE_EDITORIAL,
+  Reveal,
+  fadeUpItemVariants,
+  staggerContainerVariants,
+} from "@/components/motion-primitives";
+import { PageHeader } from "@/components/page-header";
+import { cn } from "@/lib/utils";
+import type { DashboardStats } from "@/lib/types";
+
+const CHART_COLORS = [
+  "#D97757",
+  "#141413",
+  "#788C5D",
+  "#6A9BCC",
+  "#C49A52",
+  "#9E7B8C",
+  "#5A8A87",
+  "#B5654D",
+  "#8C8980",
+  "#C2B9A7",
+];
+
+const TOOLTIP_STYLE = {
+  backgroundColor: "#FAF9F5",
+  border: "1px solid #DDDAD0",
+  borderRadius: "12px",
+  boxShadow: "0 6px 20px rgba(20, 20, 19, 0.06)",
+  fontSize: "12px",
+  color: "#141413",
+};
+
+const RANGE_LABELS: Record<string, string> = {
+  "7": "近 7 天",
+  "30": "近 30 天",
+  "90": "近 90 天",
+  month: "本月至今",
+  all: "全部记录",
+};
+
+function formatMoney(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "--";
+  return n.toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+/** Borderless editorial section: hairline on top, serif heading, calm description. */
+function Section({
+  title,
+  description,
+  action,
+  className,
+  children,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Reveal className={className}>
+      <section className="border-t border-border pt-8">
+        <div className="mb-7 flex items-end justify-between gap-4">
+          <div>
+            <h3 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+              {title}
+            </h3>
+            {description && (
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                {description}
+              </p>
+            )}
+          </div>
+          {action}
+        </div>
+        {children}
+      </section>
+    </Reveal>
+  );
+}
+
+function Stat({
+  label,
+  caption,
+  children,
+}: {
+  label: string;
+  caption: string;
+  children: ReactNode;
+}) {
+  return (
+    <motion.div
+      variants={fadeUpItemVariants}
+      className="min-w-0 lg:border-l lg:border-border lg:pl-8 lg:first:border-l-0 lg:first:pl-0"
+    >
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <div className="mt-2 font-serif text-[28px] leading-tight font-medium tracking-tight tabular-nums text-foreground sm:text-4xl">
+        {children}
+      </div>
+      <p className="mt-2 truncate text-xs text-muted-foreground sm:text-sm">
+        {caption}
+      </p>
+    </motion.div>
+  );
+}
+
+interface OverviewTabProps {
+  stats: DashboardStats | null;
+  loading: boolean;
+  rangeKey: string;
+  onRangeChange: (val: string) => void;
+  onJumpToTransactions: () => void;
+  onStartSync: () => void;
+}
+
+export function OverviewTab({
+  stats,
+  loading,
+  rangeKey,
+  onRangeChange,
+  onJumpToTransactions,
+  onStartSync,
+}: OverviewTabProps) {
+  if (loading && !stats) {
+    return (
+      <div className="space-y-14 sm:space-y-20">
+        <div className="flex flex-col gap-6 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-3xl space-y-4">
+            <Skeleton className="h-4 w-16" />
+            <div className="space-y-3">
+              <Skeleton className="h-10 w-64 sm:h-12 sm:w-80" />
+              <Skeleton className="h-10 w-48 sm:h-12 sm:w-64" />
+            </div>
+            <Skeleton className="h-4 w-72 sm:w-96" />
+          </div>
+          <Skeleton className="h-9 w-full rounded-full sm:w-[148px]" />
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="space-y-3 lg:border-l lg:border-border lg:pl-8 lg:first:border-l-0 lg:first:pl-0"
+            >
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-9 w-32 sm:h-10 sm:w-40" />
+              <Skeleton className="h-3.5 w-28" />
+            </div>
+          ))}
+        </div>
+
+        <div className="grid gap-x-16 gap-y-14 lg:grid-cols-12">
+          <section className="border-t border-border pt-8 lg:col-span-7">
+            <div className="mb-7">
+              <Skeleton className="h-7 w-32" />
+            </div>
+            <Skeleton className="h-[240px] w-full rounded-xl sm:h-[300px]" />
+          </section>
+          <section className="border-t border-border pt-8 lg:col-span-5">
+            <div className="mb-7">
+              <Skeleton className="h-7 w-32" />
+            </div>
+            <div className="flex h-[200px] items-center justify-center">
+              <Skeleton className="size-44 rounded-full" />
+            </div>
+            <div className="mt-6 space-y-3">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div key={idx} className="flex items-center justify-between">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-4 w-10" />
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  const kpis = stats?.kpis;
+  const hasTransactions = (kpis?.txCount ?? 0) > 0;
+  const rangeLabel = RANGE_LABELS[rangeKey] ?? "统计区间";
+
+  return (
+    <div className="space-y-14 sm:space-y-20">
+      {/* Hero */}
+      <PageHeader
+        eyebrow="消费总览"
+        title={
+          <>
+            {rangeLabel}，共消费
+            <br className="hidden sm:block" />{" "}
+            <span className="text-brand-deep">
+              <AnimatedNumber
+                value={kpis?.totalSpent ?? 0}
+                format={(n) => `¥${formatMoney(n)}`}
+              />
+            </span>
+          </>
+        }
+        description={
+          kpis?.latestStatementDate
+            ? `最新账单快照 ${kpis.latestStatementDate}，已同步 ${kpis.totalSyncedEmails} 封日报邮件。`
+            : undefined
+        }
+      >
+        <Select value={rangeKey} onValueChange={onRangeChange}>
+          <SelectTrigger className="w-full rounded-full bg-card px-4 sm:w-[148px]">
+            <SelectValue placeholder="统计周期" />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(RANGE_LABELS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </PageHeader>
+
+      {/* Key figures: borderless columns separated by hairlines */}
+      <motion.div
+        variants={staggerContainerVariants}
+        initial="hidden"
+        animate="show"
+        className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4"
+      >
+        <Stat
+          label="交易笔数"
+          caption={`活跃 ${kpis?.activeDays ?? 0} 天${
+            kpis && kpis.refundAmount > 0
+              ? ` · 退款 ¥${formatMoney(kpis.refundAmount)}`
+              : ""
+          }`}
+        >
+          <AnimatedNumber
+            value={kpis?.txCount ?? 0}
+            format={(n) => `${Math.round(n)} 笔`}
+          />
+        </Stat>
+
+        <Stat
+          label="招行可用额度"
+          caption={
+            kpis?.latestStatementDate
+              ? `截至 ${kpis.latestStatementDate}`
+              : "等待同步每日信用管家"
+          }
+        >
+          {kpis?.availableCredit !== null &&
+          kpis?.availableCredit !== undefined ? (
+            <AnimatedNumber
+              value={kpis.availableCredit}
+              format={(n) => `¥${formatMoney(n)}`}
+            />
+          ) : (
+            "--"
+          )}
+        </Stat>
+
+        <Stat
+          label="招行积分余额"
+          caption={
+            stats?.cardBreakdown?.[0]
+              ? `主力卡 · ${stats.cardBreakdown[0].cardLast4}`
+              : "招商银行信用卡积分"
+          }
+        >
+          {kpis?.pointsBalance !== null && kpis?.pointsBalance !== undefined ? (
+            <AnimatedNumber
+              value={kpis.pointsBalance}
+              format={(n) => Math.round(n).toLocaleString("zh-CN")}
+            />
+          ) : (
+            "--"
+          )}
+        </Stat>
+
+        <Stat
+          label="日均支出"
+          caption={
+            stats?.categoryBreakdown?.[0]
+              ? `${stats.categoryBreakdown[0].category} 占 ${stats.categoryBreakdown[0].percentage}%`
+              : "按统计区间天数平均"
+          }
+        >
+          <AnimatedNumber
+            value={kpis?.dailyAvg ?? 0}
+            format={(n) => `¥${formatMoney(n)}`}
+          />
+        </Stat>
+      </motion.div>
+
+      {!hasTransactions ? (
+        <Reveal>
+          <div className="border-t border-border py-16 text-center sm:py-24">
+            <h3 className="font-serif text-3xl font-medium tracking-tight text-foreground">
+              暂无账单消费记录
+            </h3>
+            <p className="mx-auto mt-4 max-w-md text-base leading-relaxed text-muted-foreground">
+              暂未同步招商银行《每日信用管家》邮件，点击下方按钮立即拉取并解析账单。
+            </p>
+            <Button className="mt-8 rounded-full px-6" onClick={onStartSync}>
+              立即同步账单
+            </Button>
+          </div>
+        </Reveal>
+      ) : (
+        <div
+          className={cn(
+            "space-y-14 transition-opacity duration-200 sm:space-y-20",
+            loading ? "opacity-70" : "opacity-100"
+          )}
+        >
+          <div className="grid gap-x-16 gap-y-14 lg:grid-cols-12">
+            <Section
+              title="每日消费走势"
+              className="lg:col-span-7"
+            >
+              <div className="h-[240px] w-full min-w-0 sm:h-[300px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={stats?.dailySeries ?? []}
+                    margin={{ top: 10, right: 4, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#EAE7DF"
+                    />
+                    <XAxis
+                      dataKey="date"
+                      interval="preserveStartEnd"
+                      minTickGap={18}
+                      tickFormatter={(v: string) => v.slice(5)}
+                      tick={{ fontSize: 11, fill: "#78756E" }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      width={44}
+                      tick={{ fontSize: 11, fill: "#78756E" }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v: number) => `¥${v}`}
+                    />
+                    <Tooltip
+                      cursor={{ fill: "rgba(217, 119, 87, 0.08)" }}
+                      contentStyle={TOOLTIP_STYLE}
+                      formatter={(value) => [
+                        `¥ ${Number(value ?? 0).toFixed(2)}`,
+                        "当日消费",
+                      ]}
+                      labelFormatter={(label) => `日期：${label}`}
+                    />
+                    <Bar
+                      dataKey="amount"
+                      fill="#D97757"
+                      radius={[6, 6, 0, 0]}
+                      maxBarSize={36}
+                      isAnimationActive={true}
+                      animationDuration={550}
+                      animationEasing="ease-out"
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Section>
+
+            <Section
+              title="消费类目分布"
+              className="lg:col-span-5"
+            >
+              <div className="h-[200px] w-full min-w-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={stats?.categoryBreakdown ?? []}
+                      dataKey="amount"
+                      nameKey="category"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={56}
+                      outerRadius={88}
+                      paddingAngle={2}
+                      stroke="#FAF9F5"
+                      strokeWidth={2}
+                      isAnimationActive={true}
+                      animationDuration={600}
+                      animationEasing="ease-out"
+                    >
+                      {(stats?.categoryBreakdown ?? []).map((entry, idx) => (
+                        <Cell
+                          key={entry.category}
+                          fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={TOOLTIP_STYLE}
+                      formatter={(value) => [
+                        `¥ ${Number(value ?? 0).toFixed(2)}`,
+                        "金额",
+                      ]}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <ul className="mt-6 divide-y divide-border/70 text-sm">
+                {(stats?.categoryBreakdown ?? []).slice(0, 6).map((c, idx) => (
+                  <li
+                    key={c.category}
+                    className="flex items-center justify-between gap-3 py-2.5"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor:
+                            CHART_COLORS[idx % CHART_COLORS.length],
+                        }}
+                      />
+                      <span className="truncate text-foreground">
+                        {c.category}
+                      </span>
+                    </span>
+                    <span className="tabular-nums text-muted-foreground">
+                      {c.percentage}%
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          </div>
+
+          <div className="grid gap-x-16 gap-y-14 lg:grid-cols-12">
+            <Section
+              title="支付渠道"
+              className="lg:col-span-5"
+            >
+              <div className="space-y-6">
+                {(stats?.channelBreakdown ?? []).map((ch) => (
+                  <div key={ch.channel} className="space-y-2.5">
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-foreground">
+                          {ch.channel}
+                        </span>
+                        <Badge variant="secondary" className="text-[11px]">
+                          {ch.count} 笔
+                        </Badge>
+                      </div>
+                      <span className="tabular-nums text-foreground">
+                        ¥{formatMoney(ch.amount)}
+                      </span>
+                    </div>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
+                      <motion.div
+                        className="h-full rounded-full bg-brand"
+                        initial={{ width: 0 }}
+                        whileInView={{
+                          width: `${Math.min(100, Math.max(0, ch.percentage))}%`,
+                        }}
+                        viewport={{ once: true }}
+                        transition={{ duration: 0.7, ease: EASE_EDITORIAL }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Section>
+
+            <Section
+              title="近期消费"
+              className="lg:col-span-7"
+              action={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={onJumpToTransactions}
+                  className="group -mr-3 gap-1 rounded-full px-3 text-foreground hover:bg-secondary"
+                >
+                  查看全部
+                  <ArrowRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
+                </Button>
+              }
+            >
+              <ul className="divide-y divide-border/70">
+                {(stats?.recentTransactions ?? []).map((tx) => (
+                  <li
+                    key={tx.id}
+                    className="flex items-center justify-between gap-4 py-3.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[15px] font-medium text-foreground">
+                          {tx.merchant}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 text-[10px] sm:text-[11px]"
+                        >
+                          {tx.category}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 truncate text-xs text-muted-foreground">
+                        {tx.trans_date} {tx.trans_time ?? ""} ·{" "}
+                        {tx.channel ?? "直接消费"}
+                        {tx.card_last4 ? ` · 尾号${tx.card_last4}` : ""}
+                      </p>
+                    </div>
+                    <div
+                      className={cn(
+                        "shrink-0 text-right font-serif text-lg tabular-nums",
+                        tx.trans_type.includes("退")
+                          ? "text-sage"
+                          : "text-foreground"
+                      )}
+                    >
+                      {tx.trans_type.includes("退") ? "+" : "-"}¥
+                      {formatMoney(Math.abs(tx.amount))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
