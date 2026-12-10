@@ -4,6 +4,9 @@ import { isAuthEnabled, SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/au
 
 const PUBLIC_PATHS = new Set([
   "/login",
+  "/offline",
+  "/manifest.webmanifest",
+  "/sw.js",
   "/icon.svg",
   "/apple-icon.png",
   "/pack-cover.jpg",
@@ -23,6 +26,7 @@ export async function proxy(request: NextRequest) {
   if (
     PUBLIC_PATHS.has(pathname) ||
     pathname.startsWith("/_next/") ||
+    pathname.startsWith("/icons/") ||
     pathname === "/favicon.ico"
   ) {
     return NextResponse.next();
@@ -45,6 +49,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon\\.png|pack-cover\\.jpg).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon\\.png|pack-cover\\.jpg|manifest\\.webmanifest|sw\\.js|icons/).*)",
   ],
 };

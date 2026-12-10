@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Source_Serif_4 } from "next/font/google";
 import { MotionProvider } from "@/components/motion-primitives";
 import { RouteCurtainHost } from "@/components/login-curtains";
+import { PwaManager } from "@/components/pwa-manager";
 import { MessageHost } from "@/components/ui/message";
 import "./globals.css";
 
@@ -22,8 +23,17 @@ const sourceSerif = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
+  applicationName: "票根",
   title: "票根",
   description: "个人信用卡账单统计与分析",
+  appleWebApp: {
+    capable: true,
+    title: "票根",
+    statusBarStyle: "default",
+  },
+  formatDetection: {
+    telephone: false,
+  },
 };
 
 export const viewport: Viewport = {
@@ -46,6 +56,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-background text-foreground overflow-x-clip">
         <MotionProvider>
           {children}
+          <PwaManager />
           <MessageHost />
           <RouteCurtainHost />
         </MotionProvider>
