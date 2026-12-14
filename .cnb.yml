@@ -1,6 +1,7 @@
 "v*":
   tag_push:
-    - services:
+    - name: build-and-deploy-web
+      services:
         - docker
       imports:
         - https://cnb.cool/betterbyte.fun/key/-/blob/main/piaogen-deploy.yml
@@ -121,3 +122,66 @@
             $COMPOSE_CMD -f docker-compose.prod.yml logs --tail=50
             exit 1
             EOF
+
+    - name: build-android-apk
+      imports:
+        - https://cnb.cool/betterbyte.fun/key/-/blob/main/piaogen-deploy.yml
+      docker:
+        build:
+          dockerfile: mobile/Dockerfile.android
+        volumes:
+          - /root/.gradle:copy-on-write
+          - /root/.npm:copy-on-write
+      stages:
+        - name: build signed release apk
+          script: |
+            set -eu
+            npm config set registry https://mirrors.cloud.tencent.com/npm/
+            npm --prefix mobile ci
+            npm --prefix mobile run sync
+
+            KEYSTORE_PATH="$(pwd)/mobile/android/release.keystore"
+            trap 'rm -f "$KEYSTORE_PATH"' EXIT
+
+            if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+              printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "$KEYSTORE_PATH"
+              export PIAOGEN_STORE_FILE="$KEYSTORE_PATH"
+              export PIAOGEN_STORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD is required}"
+              export PIAOGEN_KEY_ALIAS="${ANDROID_KEY_ALIAS:?ANDROID_KEY_ALIAS is required}"
+              export PIAOGEN_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:?ANDROID_KEY_PASSWORD is required}"
+            else
+              keytool -genkeypair -v \
+                -keystore "$KEYSTORE_PATH" \
+                -alias piaogen \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -storepass piaogen-ci \
+                -keypass piaogen-ci \
+                -dname "CN=Piaogen,O=BetterByte,C=CN"
+              export PIAOGEN_STORE_FILE="$KEYSTORE_PATH"
+              export PIAOGEN_STORE_PASSWORD="piaogen-ci"
+              export PIAOGEN_KEY_ALIAS="piaogen"
+              export PIAOGEN_KEY_PASSWORD="piaogen-ci"
+            fi
+
+            chmod +x mobile/android/gradlew
+            (cd mobile/android && ./gradlew assembleRelease --no-daemon)
+            cp mobile/android/app/build/outputs/apk/release/app-release.apk "piaogen-${CNB_BRANCH}.apk"
+
+        - name: create release
+          type: git:release
+          options:
+            tag: ${CNB_BRANCH}
+            title: "票根 ${CNB_BRANCH}"
+            description: |
+              Web 服务端与 Android 客户端自动构建发布（${CNB_BRANCH}）。
+              下方附件中的 `piaogen-${CNB_BRANCH}.apk` 可直接下载安装。
+            latest: true
+
+        - name: upload apk to release
+          image: cnbcool/attachments:latest
+          settings:
+            tag: ${CNB_BRANCH}
+            attachments:
+              - "piaogen-${CNB_BRANCH}.apk"

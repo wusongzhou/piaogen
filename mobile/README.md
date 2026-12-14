@@ -8,17 +8,16 @@
 
 ---
 
-## 获取 APK（GitHub Actions 云端自动构建）
+## 获取 APK（CNB 云端自动构建）
 
-仓库已配置 `.github/workflows/android-apk.yml`，无需本地安装 Android Studio：
+[`.cnb.yml`](../.cnb.yml) 已在 `v*` 标签流水线中配置了与 Web 部署并行的 Android 构建任务（`build-android-apk`）：
 
-1. 在 GitHub 仓库进入 **Actions → Android APK**。
-2. 每次改动 `mobile/`、推送 `v*` 标签，或手动点击 **Run workflow**，都会自动构建签名后的 `piaogen-android.apk`。
-3. 可在对应 Workflow Run 底部的 **Artifacts** 下载 `piaogen-android-apk`；推送 `v*` 标签时还会自动附加到 GitHub **Releases**。
+1. 每次推送 `v*` 标签到 CNB 后，CNB 会同时构建服务端 Docker 镜像并编译 Android Release APK。
+2. 构建完成后，会自动创建对应标签的 **CNB Release** 并上传附件 `piaogen-<tag>.apk`，国内打开 CNB 仓库 **发行版（Releases）** 即可高速下载安装。
 
 ### 可选：固定签名证书以便覆盖升级安装
 
-未配置密钥时，CI 会使用临时证书签名（新包覆盖旧包可能需要先卸载再安装）。若希望后续版本直接覆盖升级，可在仓库 **Settings → Secrets and variables → Actions** 中配置以下 4 个 Secret：
+未在密钥库配置证书时，CNB 会使用临时证书签名（新包覆盖旧包可能需要先卸载再安装）。若希望后续版本直接覆盖升级，可在 `piaogen-deploy.yml` 密钥文件中补充以下 4 个变量：
 
 - `ANDROID_KEYSTORE_BASE64`：`.keystore` 文件的 Base64 编码
 - `ANDROID_KEYSTORE_PASSWORD`：Keystore 密码
