@@ -27,6 +27,7 @@ export async function proxy(request: NextRequest) {
     PUBLIC_PATHS.has(pathname) ||
     pathname.startsWith("/_next/") ||
     pathname.startsWith("/icons/") ||
+    pathname.startsWith("/.well-known/") ||
     pathname === "/favicon.ico"
   ) {
     return NextResponse.next();
@@ -49,6 +50,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon\\.png|pack-cover\\.jpg|manifest\\.webmanifest|sw\\.js|icons/).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon\\.png|pack-cover\\.jpg|manifest\\.webmanifest|sw\\.js|icons/|\\.well-known/).*)",
   ],
 };

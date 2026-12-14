@@ -64,7 +64,8 @@ function isStandaloneMode(): boolean {
   const nav = window.navigator as Navigator & { standalone?: boolean };
   return (
     window.matchMedia("(display-mode: standalone)").matches ||
-    nav.standalone === true
+    nav.standalone === true ||
+    document.referrer.startsWith("android-app://")
   );
 }
 

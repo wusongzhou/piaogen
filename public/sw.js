@@ -135,6 +135,7 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/_next/webpack-hmr") ||
+    url.pathname.startsWith("/.well-known/") ||
     url.pathname === "/sw.js"
   ) {
     return;

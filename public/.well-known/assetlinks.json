@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "fun.betterbyte.bills.twa",
+      "sha256_cert_fingerprints": [
+        "78:6F:65:91:69:5B:29:9E:59:9F:70:22:65:5A:38:83:05:7A:2B:EB:02:DB:78:50:E1:5E:2A:F4:F9:6F:B6:D5"
+      ]
+    }
+  }
+]
