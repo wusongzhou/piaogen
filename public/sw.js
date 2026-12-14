@@ -1,4 +1,4 @@
-const CACHE_NAME = "piaogen-pwa-v1";
+const CACHE_NAME = "piaogen-pwa-v2";
 const OFFLINE_URL = "/offline";
 const PRECACHE_URLS = [
   OFFLINE_URL,
@@ -107,6 +107,9 @@ self.addEventListener("activate", (event) => {
           .filter((key) => key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       );
+      if (self.registration.navigationPreload) {
+        await self.registration.navigationPreload.enable();
+      }
       await self.clients.claim();
     })()
   );
@@ -142,6 +145,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         try {
+          const preloaded = await event.preloadResponse;
+          if (preloaded) {
+            return preloaded;
+          }
           return await fetch(request);
         } catch {
           const cache = await caches.open(CACHE_NAME);

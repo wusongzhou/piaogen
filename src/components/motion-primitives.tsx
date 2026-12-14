@@ -108,7 +108,7 @@ function RollingDigit({
         transition={
           reduced
             ? { duration: 0 }
-            : { duration: 0.55, delay, ease: EASE_EDITORIAL }
+            : { duration: 0.72, delay, ease: EASE_EDITORIAL }
         }
       >
         {DIGITS.map((d) => (
@@ -165,7 +165,7 @@ export function AnimatedNumber({
             <RollingDigit
               key={`d-${fromRight}`}
               digit={Number(ch)}
-              delay={Math.min(fromRight * 0.03, 0.16)}
+              delay={Math.min(fromRight * 0.035, 0.22)}
               reduced={reduced}
             />
           );
