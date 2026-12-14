@@ -421,7 +421,7 @@ export function PetDewormingSheet({
               />
             </div>
 
-            {/* Date & cycle */}
+            {/* Date & weight */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="pet-date" className="text-xs">
@@ -439,50 +439,6 @@ export function PetDewormingSheet({
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="pet-cycle" className="text-xs">
-                    周期（天）
-                  </Label>
-                  <ToggleGroup
-                    type="single"
-                    spacing={1}
-                    value={
-                      CYCLE_PRESETS.includes(cycleDays) ? String(cycleDays) : ""
-                    }
-                    onValueChange={(v) => {
-                      if (v) setCycleDays(Number(v));
-                    }}
-                  >
-                    {CYCLE_PRESETS.map((d) => (
-                      <ToggleGroupItem
-                        key={d}
-                        value={String(d)}
-                        size="xs"
-                        className="h-5 min-w-0 rounded px-1.5 text-[10px] data-[state=on]:bg-brand-soft data-[state=on]:font-medium data-[state=on]:text-brand-deep"
-                      >
-                        {d}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
-                </div>
-                <Input
-                  id="pet-cycle"
-                  type="number"
-                  min={7}
-                  max={365}
-                  value={cycleDays}
-                  onChange={(e) =>
-                    setCycleDays(Math.max(7, Math.min(365, Number(e.target.value) || 30)))
-                  }
-                  className="h-9 rounded-xl text-xs tabular-nums"
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Optional weight & note */}
-            <div className="grid grid-cols-[108px_1fr] gap-3">
-              <div className="space-y-1.5">
                 <Label htmlFor="pet-weight" className="text-xs">
                   体重 (kg)
                 </Label>
@@ -498,19 +454,63 @@ export function PetDewormingSheet({
                   className="h-9 rounded-xl text-xs tabular-nums"
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pet-note" className="text-xs">
-                  备注
+            </div>
+
+            {/* Cycle */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="pet-cycle" className="text-xs">
+                  周期（天）
                 </Label>
-                <Input
-                  id="pet-note"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="如滴药部位、精神状态（可选）"
-                  className="h-9 rounded-xl text-xs"
-                  maxLength={200}
-                />
+                <ToggleGroup
+                  type="single"
+                  spacing={1}
+                  value={
+                    CYCLE_PRESETS.includes(cycleDays) ? String(cycleDays) : ""
+                  }
+                  onValueChange={(v) => {
+                    if (v) setCycleDays(Number(v));
+                  }}
+                >
+                  {CYCLE_PRESETS.map((d) => (
+                    <ToggleGroupItem
+                      key={d}
+                      value={String(d)}
+                      size="xs"
+                      className="h-5 min-w-0 rounded px-1.5 text-[10px] data-[state=on]:bg-brand-soft data-[state=on]:font-medium data-[state=on]:text-brand-deep"
+                    >
+                      {d}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
               </div>
+              <Input
+                id="pet-cycle"
+                type="number"
+                min={7}
+                max={365}
+                value={cycleDays}
+                onChange={(e) =>
+                  setCycleDays(Math.max(7, Math.min(365, Number(e.target.value) || 30)))
+                }
+                className="h-9 rounded-xl text-xs tabular-nums"
+                required
+              />
+            </div>
+
+            {/* Optional note */}
+            <div className="space-y-1.5">
+              <Label htmlFor="pet-note" className="text-xs">
+                备注
+              </Label>
+              <Input
+                id="pet-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="如滴药部位、精神状态（可选）"
+                className="h-9 rounded-xl text-xs"
+                maxLength={200}
+              />
             </div>
 
             <Button

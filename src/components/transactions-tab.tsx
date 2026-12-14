@@ -313,10 +313,15 @@ export function TransactionsTab({
       <Collapsible open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
         <Card>
           <CardHeader className="pb-3">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div>
-                <p className="text-xs text-muted-foreground sm:text-sm">
-                  共 <span className="font-medium text-foreground">{total}</span> 笔记录，合计{" "}
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs text-muted-foreground sm:text-sm">
+                  <span className="sm:hidden">
+                    共 <span className="font-medium text-foreground">{total}</span> 笔 ·{" "}
+                  </span>
+                  <span className="hidden sm:inline">
+                    共 <span className="font-medium text-foreground">{total}</span> 笔记录，合计{" "}
+                  </span>
                   <span className="font-medium text-brand-deep tabular-nums">
                     <AnimatedNumber
                       value={totalAmount}
@@ -327,12 +332,12 @@ export function TransactionsTab({
                   </span>
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <CollapsibleTrigger asChild>
                   <Button
                     variant="outline"
-                    size="sm"
-                    className="rounded-full md:hidden"
+                    size="xs"
+                    className="rounded-full px-2.5 md:hidden"
                   >
                     <SlidersHorizontal className="size-3.5" />
                     筛选
@@ -347,7 +352,12 @@ export function TransactionsTab({
                     )}
                   </Button>
                 </CollapsibleTrigger>
-                <Button asChild variant="outline" size="sm" className="rounded-full">
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-7 rounded-full px-2.5 text-xs sm:h-8 sm:px-3 sm:text-sm"
+                >
                   <a href={exportUrl}>
                     <Download className="size-3.5" />
                     <span className="sm:hidden">导出</span>

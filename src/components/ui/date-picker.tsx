@@ -136,7 +136,7 @@ export function DatePicker({
       <PopoverContent
         align={align}
         collisionPadding={12}
-        className="w-auto overflow-hidden p-0"
+        className="z-[60] w-auto overflow-hidden p-0"
       >
         <Calendar
           mode="single"
@@ -291,8 +291,8 @@ export function DateRangePicker({
       </PopoverTrigger>
       <PopoverContent
         align={align}
-        collisionPadding={12}
-        className="w-auto overflow-hidden p-0"
+        collisionPadding={{ top: 12, right: 12, bottom: 84, left: 12 }}
+        className="z-[60] w-auto overflow-hidden p-0"
       >
         <Calendar
           mode="range"

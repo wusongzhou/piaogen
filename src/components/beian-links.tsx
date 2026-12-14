@@ -13,7 +13,7 @@ export function BeianLinks({ className }: BeianLinksProps) {
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground",
+        "flex flex-col items-center gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground sm:flex-row sm:flex-wrap sm:text-xs",
         className
       )}
     >

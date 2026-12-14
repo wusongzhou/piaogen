@@ -183,8 +183,15 @@ export function DashboardShell({
     router.refresh();
   }
 
+  function handleTabChange(nextTab: string) {
+    setActiveTab(nextTab);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }
+
   function handleQuickSync() {
-    setActiveTab("settings");
+    handleTabChange("settings");
     setSyncTriggerKey((k) => k + 1);
   }
 
@@ -226,8 +233,8 @@ export function DashboardShell({
                   <button
                     key={key}
                     type="button"
-                    onClick={() => setActiveTab(key)}
-                    className={`relative cursor-pointer text-[15px] transition-colors ${
+                    onClick={() => handleTabChange(key)}
+                    className={`relative cursor-pointer text-[15px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset ${
                       active
                         ? "text-foreground"
                         : "text-muted-foreground hover:text-foreground"
@@ -324,7 +331,7 @@ export function DashboardShell({
         )}
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-10 px-4 pt-8 pb-16 sm:px-6 sm:pt-14 sm:pb-24">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 pt-6 pb-14 sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24">
         <AnimatePresence initial={false}>
           {missingEnvConfig && (
             <motion.div
@@ -429,7 +436,7 @@ export function DashboardShell({
                 loading={loading}
                 rangeKey={rangeKey}
                 onRangeChange={setRangeKey}
-                onJumpToTransactions={() => setActiveTab("transactions")}
+                onJumpToTransactions={() => handleTabChange("transactions")}
                 onStartSync={handleQuickSync}
               />
             )}
@@ -477,8 +484,8 @@ export function DashboardShell({
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setActiveTab(key)}
-                  className={`relative flex cursor-pointer flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors ${
+                  onClick={() => handleTabChange(key)}
+                  className={`relative flex cursor-pointer flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors focus:outline-none focus-visible:bg-secondary/50 ${
                     active
                       ? "text-foreground"
                       : "text-muted-foreground hover:text-foreground"

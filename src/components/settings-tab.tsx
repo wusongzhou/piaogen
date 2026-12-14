@@ -133,8 +133,8 @@ function Section({
 }) {
   return (
     <Reveal>
-      <section id={id} className="border-t border-border pt-10">
-        <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <section id={id} className="border-t border-border pt-7 sm:pt-10">
+        <div className="mb-5 flex flex-col gap-3 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h3 className="font-serif text-2xl font-medium tracking-tight text-foreground">
               {title}
@@ -656,7 +656,7 @@ export function SettingsTab({
   ).sort((a, b) => a - b);
 
   return (
-    <div className="space-y-14 sm:space-y-16">
+    <div className="space-y-10 sm:space-y-16">
       <PageHeader
         eyebrow="设置"
         title="同步、模型与规则"
@@ -686,10 +686,19 @@ export function SettingsTab({
                     <Badge variant="secondary">待配置</Badge>
                   )}
                 </div>
-                <CardDescription>
-                  {env?.qqEmailMasked
-                    ? `当前账号：${env.qqEmailMasked}（imap.qq.com:993）`
-                    : "请在环境变量中配置 QQ_EMAIL 与 QQ_IMAP_AUTH_CODE"}
+                <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {env?.qqEmailMasked ? (
+                    <>
+                      <span>当前账号：{env.qqEmailMasked}</span>
+                      <span className="text-muted-foreground/75">
+                        imap.qq.com:993
+                      </span>
+                    </>
+                  ) : (
+                    <span>
+                      请在环境变量中配置 QQ_EMAIL 与 QQ_IMAP_AUTH_CODE
+                    </span>
+                  )}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -747,7 +756,7 @@ export function SettingsTab({
                   )}
                 </div>
                 <CardDescription className="flex flex-wrap items-center gap-1.5">
-                  <span>进程内 MCP（cmb_mail）· 当前同步模型：</span>
+                  <span>MCP (cmb_mail) · 当前模型</span>
                   <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
                     {effectiveSyncModel}
                   </code>
@@ -821,7 +830,12 @@ export function SettingsTab({
                 <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-foreground/80">
                   <Terminal className="size-3.5" />
                 </span>
-                <span>实时同步日志（Agent SDK + MCP 工具流）</span>
+                <span>
+                  实时同步日志
+                  <span className="hidden text-muted-foreground sm:inline">
+                    （Agent SDK + MCP 工具流）
+                  </span>
+                </span>
                 {syncing && (
                   <span className="relative ml-0.5 flex size-2">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
@@ -1271,7 +1285,7 @@ export function SettingsTab({
       >
         <div className="space-y-10">
           {/* 4 borderless editorial stats */}
-          <div className="grid grid-cols-2 gap-x-6 gap-y-8 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-5 gap-y-6 sm:gap-x-6 sm:gap-y-8 lg:grid-cols-4">
             <div className="min-w-0">
               <p className="text-sm text-muted-foreground">累计总 Token</p>
               <div className="mt-2 font-serif text-2xl font-medium tracking-tight tabular-nums text-foreground sm:text-3xl">
@@ -1280,12 +1294,22 @@ export function SettingsTab({
                   format={(n) => formatTokens(n)}
                 />
               </div>
-              <p className="mt-1.5 truncate text-xs text-muted-foreground">
-                输入 {formatTokens(aiUsage?.totals.inputTokens ?? 0)} · 输出{" "}
-                {formatTokens(aiUsage?.totals.outputTokens ?? 0)}
-                {(aiUsage?.totals.cacheReadTokens ?? 0) > 0
-                  ? ` · 缓存 ${formatTokens(aiUsage?.totals.cacheReadTokens ?? 0)}`
-                  : ""}
+              <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-relaxed text-muted-foreground sm:block sm:truncate">
+                <span className="whitespace-nowrap">
+                  输入 {formatTokens(aiUsage?.totals.inputTokens ?? 0)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="whitespace-nowrap">
+                  输出 {formatTokens(aiUsage?.totals.outputTokens ?? 0)}
+                </span>
+                {(aiUsage?.totals.cacheReadTokens ?? 0) > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="whitespace-nowrap">
+                      缓存 {formatTokens(aiUsage?.totals.cacheReadTokens ?? 0)}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
 
@@ -1294,7 +1318,7 @@ export function SettingsTab({
               <div className="mt-2 font-serif text-2xl font-medium tracking-tight tabular-nums text-foreground sm:text-3xl">
                 {formatUsd(aiUsage?.totals.totalCostUsd ?? 0)}
               </div>
-              <p className="mt-1.5 truncate text-xs text-muted-foreground">
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground sm:truncate">
                 同步 {aiUsage?.totals.syncCalls ?? 0} 次 · 问答{" "}
                 {aiUsage?.totals.chatCalls ?? 0} 次
               </p>
@@ -1302,10 +1326,10 @@ export function SettingsTab({
 
             <div className="min-w-0 lg:border-l lg:border-border lg:pl-8">
               <p className="text-sm text-muted-foreground">邮件同步模型</p>
-              <div className="mt-2 truncate font-mono text-base font-medium text-foreground sm:text-lg">
+              <div className="mt-2 break-all font-mono text-[13px] leading-snug font-medium text-foreground sm:truncate sm:text-base">
                 {effectiveSyncModel}
               </div>
-              <p className="mt-1.5 truncate text-xs text-muted-foreground">
+              <p className="mt-1.5 text-xs text-muted-foreground sm:truncate">
                 {settings.sync_model.trim()
                   ? "已手动指定"
                   : aiUsage?.lastSyncModel
@@ -1316,10 +1340,10 @@ export function SettingsTab({
 
             <div className="min-w-0 lg:border-l lg:border-border lg:pl-8">
               <p className="text-sm text-muted-foreground">AI 问答模型</p>
-              <div className="mt-2 truncate font-mono text-base font-medium text-foreground sm:text-lg">
+              <div className="mt-2 break-all font-mono text-[13px] leading-snug font-medium text-foreground sm:truncate sm:text-base">
                 {effectiveChatModel}
               </div>
-              <p className="mt-1.5 truncate text-xs text-muted-foreground">
+              <p className="mt-1.5 text-xs text-muted-foreground sm:truncate">
                 {settings.chat_model.trim()
                   ? "已手动指定"
                   : aiUsage?.lastChatModel
@@ -1802,8 +1826,18 @@ export function SettingsTab({
               <AlertTitle className="font-medium">
                 当前未设置访问密码（本地免密模式）
               </AlertTitle>
-              <AlertDescription className="text-xs text-[#5D3F30] sm:text-sm">
-                现在仍可提前扫码绑定两步验证器；待你在 <code className="rounded bg-[#EFE1D8] px-1.5 py-0.5 font-mono text-[11px]">.env</code> 中配置 <code className="rounded bg-[#EFE1D8] px-1.5 py-0.5 font-mono text-[11px]">APP_ACCESS_PASSWORD</code> 并重启后，登录时将自动触发“访问密码 + 6 位动态码”双因子校验。
+              <AlertDescription className="text-xs leading-relaxed text-[#5D3F30] sm:text-sm">
+                <p>
+                  现在仍可提前扫码绑定两步验证器；待你在{" "}
+                  <code className="rounded bg-[#EFE1D8] px-1.5 py-0.5 font-mono text-[11px] text-[#3D2419]">
+                    .env
+                  </code>{" "}
+                  中配置{" "}
+                  <code className="rounded bg-[#EFE1D8] px-1.5 py-0.5 font-mono text-[11px] text-[#3D2419]">
+                    APP_ACCESS_PASSWORD
+                  </code>{" "}
+                  并重启后，登录时将自动触发“访问密码 + 6 位动态码”双因子校验。
+                </p>
               </AlertDescription>
             </Alert>
           )}

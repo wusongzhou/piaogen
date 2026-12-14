@@ -80,7 +80,7 @@ export function MotionProvider({ children }: { children: ReactNode }) {
 }
 
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-const CELL_HEIGHT = "1.1em";
+const CELL_HEIGHT = "1.22em";
 
 /**
  * One rolling digit: a vertical 0–9 reel inside a clipped window.
@@ -108,13 +108,13 @@ function RollingDigit({
         transition={
           reduced
             ? { duration: 0 }
-            : { duration: 0.9, delay, ease: EASE_EDITORIAL }
+            : { duration: 0.55, delay, ease: EASE_EDITORIAL }
         }
       >
         {DIGITS.map((d) => (
           <span
             key={d}
-            className="block text-center"
+            className="block shrink-0 text-center"
             style={{ height: CELL_HEIGHT, lineHeight: CELL_HEIGHT }}
           >
             {d}
@@ -165,7 +165,7 @@ export function AnimatedNumber({
             <RollingDigit
               key={`d-${fromRight}`}
               digit={Number(ch)}
-              delay={Math.min(fromRight * 0.04, 0.3)}
+              delay={Math.min(fromRight * 0.03, 0.16)}
               reduced={reduced}
             />
           );
@@ -265,7 +265,7 @@ export function TypewriterText({
       <motion.span
         aria-hidden="true"
         className={`pointer-events-none absolute top-[0.1em] h-[0.84em] w-[2.5px] rounded-full bg-brand ${
-          atStart ? "left-0" : "left-full ml-[0.08em]"
+          atStart ? "left-0" : "left-full ml-[0.14em]"
         }`}
         animate={done ? { opacity: [1, 1, 0, 0] } : { opacity: 1 }}
         transition={
@@ -286,7 +286,7 @@ export function TypewriterText({
       <span className="sr-only">{text}</span>
       <span
         aria-hidden="true"
-        className="invisible inline-block pr-[0.22em] select-none"
+        className="invisible inline-block pr-[0.28em] select-none"
       >
         {chars.map((ch, idx) => (
           <span key={`p-${idx}`} className="inline-block whitespace-pre">
@@ -296,7 +296,7 @@ export function TypewriterText({
       </span>
       <span
         aria-hidden="true"
-        className="absolute inset-0 pr-[0.22em]"
+        className="absolute inset-0 pr-[0.28em]"
       >
         {visibleCount === 0 && renderCursor(true)}
         {chars.slice(0, visibleCount).map((ch, idx) => (

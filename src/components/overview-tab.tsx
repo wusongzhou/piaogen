@@ -100,8 +100,8 @@ function Section({
 }) {
   return (
     <Reveal className={className}>
-      <section className="border-t border-border pt-8">
-        <div className="mb-7 flex items-end justify-between gap-4">
+      <section className="border-t border-border pt-6 sm:pt-8">
+        <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
           <div>
             <h3 className="font-serif text-2xl font-medium tracking-tight text-foreground">
               {title}
@@ -232,7 +232,7 @@ export function OverviewTab({
   );
 
   return (
-    <div className="space-y-14 sm:space-y-20">
+    <div className="space-y-10 sm:space-y-20">
       {/* Hero */}
       <PageHeader
         eyebrow="消费总览"
@@ -255,7 +255,7 @@ export function OverviewTab({
         }
       >
         <Select value={rangeKey} onValueChange={onRangeChange}>
-          <SelectTrigger className="w-full rounded-full bg-card px-4 sm:w-[148px]">
+          <SelectTrigger className="w-fit min-w-[132px] rounded-full bg-card px-4 sm:w-[148px]">
             <SelectValue placeholder="统计周期" />
           </SelectTrigger>
           <SelectContent>
@@ -273,7 +273,7 @@ export function OverviewTab({
         variants={staggerContainerVariants}
         initial="hidden"
         animate="show"
-        className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-x-5 gap-y-6 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4"
       >
         <Stat
           label="交易笔数"
@@ -365,11 +365,11 @@ export function OverviewTab({
       ) : (
         <div
           className={cn(
-            "space-y-14 transition-opacity duration-200 sm:space-y-20",
+            "space-y-10 transition-opacity duration-200 sm:space-y-20",
             loading ? "opacity-70" : "opacity-100"
           )}
         >
-          <div className="grid gap-x-16 gap-y-14 lg:grid-cols-12">
+          <div className="grid gap-x-16 gap-y-10 lg:grid-cols-12 lg:gap-y-14">
             <Section
               title="每日消费走势"
               className="lg:col-span-7"
@@ -380,7 +380,7 @@ export function OverviewTab({
               >
                 <BarChart
                   data={stats?.dailySeries ?? []}
-                  margin={{ top: 10, right: 4, left: 0, bottom: 0 }}
+                  margin={{ top: 12, right: 14, left: -4, bottom: 4 }}
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
@@ -390,7 +390,9 @@ export function OverviewTab({
                   <XAxis
                     dataKey="date"
                     interval="preserveStartEnd"
-                    minTickGap={18}
+                    minTickGap={22}
+                    padding={{ left: 6, right: 10 }}
+                    tickMargin={6}
                     tickFormatter={(v: string) => v.slice(5)}
                     tick={{ fontSize: 11, fill: "#78756E" }}
                     axisLine={false}
