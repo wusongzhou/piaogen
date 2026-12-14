@@ -137,7 +137,7 @@
           script: |
             set -eu
             npm config set registry https://mirrors.cloud.tencent.com/npm/
-            npm --prefix mobile ci
+            npm --prefix mobile ci --ignore-scripts
             npm --prefix mobile run sync
 
             KEYSTORE_PATH="$(pwd)/mobile/android/release.keystore"
@@ -165,6 +165,7 @@
               export PIAOGEN_KEY_PASSWORD="piaogen-ci"
             fi
 
+            sed -i 's/\r$//' mobile/android/gradlew
             chmod +x mobile/android/gradlew
             (cd mobile/android && ./gradlew assembleRelease --no-daemon)
             cp mobile/android/app/build/outputs/apk/release/app-release.apk "piaogen-${CNB_BRANCH}.apk"
