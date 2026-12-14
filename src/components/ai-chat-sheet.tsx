@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, Check, Copy, Loader2, Send, Sparkles, Trash2, User } from "lucide-react";
+import { AlertTriangle, Bot, Check, Copy, Send, Sparkles, Trash2, User } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { EASE_EDITORIAL, SPRING_SOFT } from "@/components/motion-primitives";
@@ -15,6 +16,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
 import type { ChatTurnMessage } from "@/lib/agent/chat-service";
 import type { AiUsageStats } from "@/lib/types";
 
@@ -206,7 +208,7 @@ export function AiChatSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-[100dvh] w-full flex-col gap-0 overflow-hidden border-l border-border bg-background p-0 sm:max-w-xl">
-        <SheetHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b border-border/80 bg-card/60 py-4 pl-6 pr-12 backdrop-blur-sm">
+        <SheetHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b border-border/80 bg-card/60 py-4 pl-4 pr-12 backdrop-blur-sm sm:pl-6">
           <div className="min-w-0">
             <SheetTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
               <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
@@ -222,9 +224,9 @@ export function AiChatSheet({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="xs"
               onClick={handleClearChat}
-              className="h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              className="shrink-0 gap-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground"
             >
               <Trash2 className="size-3.5" />
               清空
@@ -235,7 +237,7 @@ export function AiChatSheet({
         <div
           ref={scrollRef}
           onScroll={handleBodyScroll}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
         >
           {messages.length === 0 ? (
             <div className="py-2">
@@ -261,13 +263,18 @@ export function AiChatSheet({
                 ))}
               </div>
               {!codebuddyReady && (
-                <p className="rounded-xl border border-[#E3C9BA] bg-[#FAF1EB] p-3.5 text-xs leading-relaxed text-[#6B3A24]">
-                  提示：当前未检测到{" "}
-                  <code className="rounded bg-[#EFE1D8] px-1.5 py-0.5 font-mono text-[11px] text-[#3D2419]">
-                    CODEBUDDY_API_KEY
-                  </code>
-                  ，提问前请先在环境变量中配置。
-                </p>
+                <Alert className="mt-3 border-[#E3C9BA] bg-[#FAF1EB] text-[#6B3A24]">
+                  <AlertTriangle className="size-4 text-brand-deep" />
+                  <AlertDescription className="text-xs leading-relaxed text-[#6B3A24]">
+                    <span>
+                      提示：当前未检测到{" "}
+                      <code className="rounded bg-[#EFE1D8] px-1.5 py-0.5 font-mono text-[11px] text-[#3D2419]">
+                        CODEBUDDY_API_KEY
+                      </code>
+                      ，提问前请先在环境变量中配置。
+                    </span>
+                  </AlertDescription>
+                </Alert>
               )}
             </div>
           ) : (
@@ -303,7 +310,7 @@ export function AiChatSheet({
                         )
                       ) : (
                         <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                          <Loader2 className="size-3.5 animate-spin text-brand-deep" />
+                          <Spinner className="size-3.5 text-brand-deep" />
                           {activeTool ? `${formatToolLabel(activeTool)}...` : "思考与查账中..."}
                         </span>
                       )}
@@ -325,10 +332,12 @@ export function AiChatSheet({
                             </>
                           ) : null}
                         </span>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="xs"
                           onClick={() => handleCopyMessage(idx, m.content)}
-                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                          className="h-6 shrink-0 gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
                         >
                           {copiedIdx === idx ? (
                             <>
@@ -341,7 +350,7 @@ export function AiChatSheet({
                               复制
                             </>
                           )}
-                        </button>
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -397,7 +406,7 @@ export function AiChatSheet({
               disabled={loading || !input.trim()}
             >
               {loading ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Spinner className="size-4" />
               ) : (
                 <Send className="size-4" />
               )}

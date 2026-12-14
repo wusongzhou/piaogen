@@ -3,7 +3,8 @@ import { Geist, Geist_Mono, Source_Serif_4 } from "next/font/google";
 import { MotionProvider } from "@/components/motion-primitives";
 import { RouteCurtainHost } from "@/components/login-curtains";
 import { PwaManager } from "@/components/pwa-manager";
-import { MessageHost } from "@/components/ui/message";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -55,10 +56,12 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-background text-foreground overflow-x-clip">
         <MotionProvider>
-          {children}
-          <PwaManager />
-          <MessageHost />
-          <RouteCurtainHost />
+          <TooltipProvider delayDuration={300}>
+            {children}
+            <PwaManager />
+            <Toaster />
+            <RouteCurtainHost />
+          </TooltipProvider>
         </MotionProvider>
       </body>
     </html>

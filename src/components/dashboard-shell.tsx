@@ -16,8 +16,14 @@ import {
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { BrandMark } from "@/components/brand-mark";
 import { BeianLinks } from "@/components/beian-links";
 import { RouteCurtainReveal } from "@/components/login-curtains";
@@ -149,7 +155,15 @@ export function DashboardShell({
       hasInitialDataRef.current = false;
       return;
     }
-    fetchDashboard();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        void fetchDashboard();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [fetchDashboard, refreshSignal]);
 
   useEffect(() => {
@@ -234,36 +248,44 @@ export function DashboardShell({
           </LayoutGroup>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className={`relative h-9 rounded-full px-3 sm:px-3.5 ${
-                petSummary?.urgent
-                  ? "border-brand/50 bg-brand-soft/45 text-brand-deep hover:bg-brand-soft/70"
-                  : ""
-              }`}
-              onClick={() => {
-                setPetMounted(true);
-                setPetOpen(true);
-              }}
-              title="妞妞驱虫记录"
-            >
-              <PawPrint
-                className={`size-3.5 ${
-                  petSummary?.urgent ? "text-brand-deep" : "text-muted-foreground"
-                }`}
-              />
-              <span className="hidden sm:inline">妞妞</span>
-              {petSummary?.urgent && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-brand px-1.5 py-0.5 text-[10px] leading-none font-medium text-white tabular-nums">
-                  {petSummary.urgent.daysRemaining < 0
-                    ? "超期"
-                    : petSummary.urgent.daysRemaining === 0
-                      ? "今天"
-                      : `${petSummary.urgent.daysRemaining}天`}
-                </span>
-              )}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={`relative h-9 rounded-full ${
+                    petSummary?.urgent
+                      ? "border-brand/50 bg-brand-soft/45 px-2.5 text-brand-deep hover:bg-brand-soft/70 sm:px-3.5"
+                      : "w-9 px-0 sm:w-auto sm:px-3.5"
+                  }`}
+                  onClick={() => {
+                    setPetMounted(true);
+                    setPetOpen(true);
+                  }}
+                  aria-label="妞妞驱虫记录"
+                >
+                  <PawPrint
+                    className={`size-3.5 ${
+                      petSummary?.urgent ? "text-brand-deep" : "text-muted-foreground"
+                    }`}
+                  />
+                  <span className="hidden sm:inline">妞妞</span>
+                  {petSummary?.urgent && (
+                    <Badge
+                      size="sm"
+                      className="h-4 bg-brand px-1.5 text-[10px] leading-none text-white tabular-nums"
+                    >
+                      {petSummary.urgent.daysRemaining < 0
+                        ? "超期"
+                        : petSummary.urgent.daysRemaining === 0
+                          ? "今天"
+                          : `${petSummary.urgent.daysRemaining}天`}
+                    </Badge>
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>妞妞驱虫记录</TooltipContent>
+            </Tooltip>
             <Button
               variant="outline"
               size="sm"
@@ -278,15 +300,20 @@ export function DashboardShell({
               <span className="hidden sm:inline">AI 账单助手</span>
             </Button>
             {env?.accessPasswordEnabled && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-9 rounded-full"
-                onClick={handleLogout}
-                title="退出登录"
-              >
-                <LogOut className="size-4" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-9 rounded-full"
+                    onClick={handleLogout}
+                    aria-label="退出登录"
+                  >
+                    <LogOut className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>退出登录</TooltipContent>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -344,43 +371,46 @@ export function DashboardShell({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E3C9BA] bg-[#FAF1EB] px-4 py-3 text-sm text-[#3D2419]"
             >
-              <div className="flex items-center gap-2.5">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand-deep">
-                  <PawPrint className="size-3.5" />
-                </span>
-                <span className="text-xs sm:text-sm">
-                  妞妞的<strong>{petSummary.urgent.label}</strong>
-                  {petSummary.urgent.daysRemaining < 0
-                    ? `已超期 ${Math.abs(petSummary.urgent.daysRemaining)} 天（原定 ${petSummary.urgent.nextDueDate}）`
-                    : petSummary.urgent.daysRemaining === 0
-                      ? `就是今天（${petSummary.urgent.nextDueDate}）`
-                      : `还有 ${petSummary.urgent.daysRemaining} 天到期（${petSummary.urgent.nextDueDate}）`}
-                  。
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-7 rounded-full px-3 text-xs"
-                  onClick={() => {
-                    setPetMounted(true);
-                    setPetOpen(true);
-                  }}
-                >
-                  去打卡
-                </Button>
-                <button
-                  type="button"
-                  aria-label="忽略本次提醒"
-                  onClick={() => setPetBannerDismissed(true)}
-                  className="cursor-pointer rounded-full p-1 text-[#7D5844] transition-colors hover:bg-[#EFE1D8] hover:text-[#3D2419]"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
+              <Alert className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[#E3C9BA] bg-[#FAF1EB] px-4 py-3 text-[#3D2419]">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand-deep">
+                    <PawPrint className="size-3.5" />
+                  </span>
+                  <span className="text-xs sm:text-sm">
+                    妞妞的<strong>{petSummary.urgent.label}</strong>
+                    {petSummary.urgent.daysRemaining < 0
+                      ? `已超期 ${Math.abs(petSummary.urgent.daysRemaining)} 天（原定 ${petSummary.urgent.nextDueDate}）`
+                      : petSummary.urgent.daysRemaining === 0
+                        ? `就是今天（${petSummary.urgent.nextDueDate}）`
+                        : `还有 ${petSummary.urgent.daysRemaining} 天到期（${petSummary.urgent.nextDueDate}）`}
+                    。
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    className="rounded-full px-3"
+                    onClick={() => {
+                      setPetMounted(true);
+                      setPetOpen(true);
+                    }}
+                  >
+                    去打卡
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="忽略本次提醒"
+                    onClick={() => setPetBannerDismissed(true)}
+                    className="rounded-full text-[#7D5844] hover:bg-[#EFE1D8] hover:text-[#3D2419]"
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              </Alert>
             </motion.div>
           )}
         </AnimatePresence>

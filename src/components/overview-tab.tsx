@@ -9,14 +9,27 @@ import {
   Cell,
   Pie,
   PieChart,
-  ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ReceiptText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -27,7 +40,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   AnimatedNumber,
-  EASE_EDITORIAL,
   Reveal,
   fadeUpItemVariants,
   staggerContainerVariants,
@@ -37,26 +49,24 @@ import { cn } from "@/lib/utils";
 import type { DashboardStats } from "@/lib/types";
 
 const CHART_COLORS = [
-  "#D97757",
-  "#141413",
-  "#788C5D",
-  "#6A9BCC",
-  "#C49A52",
-  "#9E7B8C",
-  "#5A8A87",
-  "#B5654D",
-  "#8C8980",
-  "#C2B9A7",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--chart-6)",
+  "var(--chart-7)",
+  "var(--chart-8)",
+  "var(--chart-9)",
+  "var(--chart-10)",
 ];
 
-const TOOLTIP_STYLE = {
-  backgroundColor: "#FAF9F5",
-  border: "1px solid #DDDAD0",
-  borderRadius: "12px",
-  boxShadow: "0 6px 20px rgba(20, 20, 19, 0.06)",
-  fontSize: "12px",
-  color: "#141413",
-};
+const dailyChartConfig = {
+  amount: {
+    label: "当日消费",
+    color: "var(--chart-1)",
+  },
+} satisfies ChartConfig;
 
 const RANGE_LABELS: Record<string, string> = {
   "7": "近 7 天",
@@ -211,6 +221,15 @@ export function OverviewTab({
   const kpis = stats?.kpis;
   const hasTransactions = (kpis?.txCount ?? 0) > 0;
   const rangeLabel = RANGE_LABELS[rangeKey] ?? "统计区间";
+  const categoryChartConfig: ChartConfig = Object.fromEntries(
+    (stats?.categoryBreakdown ?? []).map((entry, idx) => [
+      entry.category,
+      {
+        label: entry.category,
+        color: CHART_COLORS[idx % CHART_COLORS.length],
+      },
+    ])
+  );
 
   return (
     <div className="space-y-14 sm:space-y-20">
@@ -324,17 +343,24 @@ export function OverviewTab({
 
       {!hasTransactions ? (
         <Reveal>
-          <div className="border-t border-border py-16 text-center sm:py-24">
-            <h3 className="font-serif text-3xl font-medium tracking-tight text-foreground">
-              暂无账单消费记录
-            </h3>
-            <p className="mx-auto mt-4 max-w-md text-base leading-relaxed text-muted-foreground">
-              暂未同步招商银行《每日信用管家》邮件，点击下方按钮立即拉取并解析账单。
-            </p>
-            <Button className="mt-8 rounded-full px-6" onClick={onStartSync}>
-              立即同步账单
-            </Button>
-          </div>
+          <Empty className="rounded-none border-x-0 border-b-0 border-t border-border py-16 sm:py-24">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <ReceiptText />
+              </EmptyMedia>
+              <EmptyTitle className="text-2xl sm:text-3xl">
+                暂无账单消费记录
+              </EmptyTitle>
+              <EmptyDescription className="text-sm sm:text-base">
+                暂未同步招商银行《每日信用管家》邮件，点击下方按钮立即拉取并解析账单。
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button className="rounded-full px-6" onClick={onStartSync}>
+                立即同步账单
+              </Button>
+            </EmptyContent>
+          </Empty>
         </Reveal>
       ) : (
         <div
@@ -348,95 +374,132 @@ export function OverviewTab({
               title="每日消费走势"
               className="lg:col-span-7"
             >
-              <div className="h-[240px] w-full min-w-0 sm:h-[300px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={stats?.dailySeries ?? []}
-                    margin={{ top: 10, right: 4, left: 0, bottom: 0 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke="#EAE7DF"
-                    />
-                    <XAxis
-                      dataKey="date"
-                      interval="preserveStartEnd"
-                      minTickGap={18}
-                      tickFormatter={(v: string) => v.slice(5)}
-                      tick={{ fontSize: 11, fill: "#78756E" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      width={44}
-                      tick={{ fontSize: 11, fill: "#78756E" }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(v: number) => `¥${v}`}
-                    />
-                    <Tooltip
-                      cursor={{ fill: "rgba(217, 119, 87, 0.08)" }}
-                      contentStyle={TOOLTIP_STYLE}
-                      formatter={(value) => [
-                        `¥ ${Number(value ?? 0).toFixed(2)}`,
-                        "当日消费",
-                      ]}
-                      labelFormatter={(label) => `日期：${label}`}
-                    />
-                    <Bar
-                      dataKey="amount"
-                      fill="#D97757"
-                      radius={[6, 6, 0, 0]}
-                      maxBarSize={36}
-                      isAnimationActive={true}
-                      animationDuration={550}
-                      animationEasing="ease-out"
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <ChartContainer
+                config={dailyChartConfig}
+                className="aspect-auto h-[240px] w-full min-w-0 sm:h-[300px]"
+              >
+                <BarChart
+                  data={stats?.dailySeries ?? []}
+                  margin={{ top: 10, right: 4, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#EAE7DF"
+                  />
+                  <XAxis
+                    dataKey="date"
+                    interval="preserveStartEnd"
+                    minTickGap={18}
+                    tickFormatter={(v: string) => v.slice(5)}
+                    tick={{ fontSize: 11, fill: "#78756E" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    width={44}
+                    tick={{ fontSize: 11, fill: "#78756E" }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v: number) => `¥${v}`}
+                  />
+                  <ChartTooltip
+                    cursor={{ fill: "rgba(217, 119, 87, 0.08)" }}
+                    content={
+                      <ChartTooltipContent
+                        labelFormatter={(label) => `日期：${label}`}
+                        formatter={(value, _name, item) => (
+                          <div className="flex flex-1 items-center justify-between gap-4">
+                            <span className="flex items-center gap-1.5 text-muted-foreground">
+                              <span
+                                className="size-2.5 shrink-0 rounded-[2px]"
+                                style={{
+                                  backgroundColor:
+                                    item.color ?? "var(--color-amount)",
+                                }}
+                              />
+                              当日消费
+                            </span>
+                            <span className="font-mono font-medium text-foreground tabular-nums">
+                              ¥{formatMoney(Number(value ?? 0))}
+                            </span>
+                          </div>
+                        )}
+                      />
+                    }
+                  />
+                  <Bar
+                    dataKey="amount"
+                    fill="var(--color-amount)"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={36}
+                    isAnimationActive={true}
+                    animationDuration={550}
+                    animationEasing="ease-out"
+                  />
+                </BarChart>
+              </ChartContainer>
             </Section>
 
             <Section
               title="消费类目分布"
               className="lg:col-span-5"
             >
-              <div className="h-[200px] w-full min-w-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={stats?.categoryBreakdown ?? []}
-                      dataKey="amount"
-                      nameKey="category"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={56}
-                      outerRadius={88}
-                      paddingAngle={2}
-                      stroke="#FAF9F5"
-                      strokeWidth={2}
-                      isAnimationActive={true}
-                      animationDuration={600}
-                      animationEasing="ease-out"
-                    >
-                      {(stats?.categoryBreakdown ?? []).map((entry, idx) => (
-                        <Cell
-                          key={entry.category}
-                          fill={CHART_COLORS[idx % CHART_COLORS.length]}
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={TOOLTIP_STYLE}
-                      formatter={(value) => [
-                        `¥ ${Number(value ?? 0).toFixed(2)}`,
-                        "金额",
-                      ]}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
+              <ChartContainer
+                config={categoryChartConfig}
+                className="mx-auto aspect-auto h-[200px] w-full min-w-0"
+              >
+                <PieChart>
+                  <Pie
+                    data={stats?.categoryBreakdown ?? []}
+                    dataKey="amount"
+                    nameKey="category"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={56}
+                    outerRadius={88}
+                    paddingAngle={2}
+                    stroke="#FAF9F5"
+                    strokeWidth={2}
+                    isAnimationActive={true}
+                    animationDuration={600}
+                    animationEasing="ease-out"
+                  >
+                    {(stats?.categoryBreakdown ?? []).map((entry, idx) => (
+                      <Cell
+                        key={entry.category}
+                        fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        hideLabel
+                        nameKey="category"
+                        formatter={(value, name, item) => (
+                          <div className="flex flex-1 items-center justify-between gap-4">
+                            <span className="flex items-center gap-1.5 text-muted-foreground">
+                              <span
+                                className="size-2.5 shrink-0 rounded-[2px]"
+                                style={{
+                                  backgroundColor:
+                                    (item.payload as { fill?: string } | undefined)
+                                      ?.fill ?? item.color,
+                                }}
+                              />
+                              {String(name)}
+                            </span>
+                            <span className="font-mono font-medium text-foreground tabular-nums">
+                              ¥{formatMoney(Number(value ?? 0))}
+                            </span>
+                          </div>
+                        )}
+                      />
+                    }
+                  />
+                </PieChart>
+              </ChartContainer>
               <ul className="mt-6 divide-y divide-border/70 text-sm">
                 {(stats?.categoryBreakdown ?? []).slice(0, 6).map((c, idx) => (
                   <li
@@ -477,7 +540,7 @@ export function OverviewTab({
                         <span className="font-medium text-foreground">
                           {ch.channel}
                         </span>
-                        <Badge variant="secondary" className="text-[11px]">
+                        <Badge variant="secondary" size="sm">
                           {ch.count} 笔
                         </Badge>
                       </div>
@@ -485,17 +548,10 @@ export function OverviewTab({
                         ¥{formatMoney(ch.amount)}
                       </span>
                     </div>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
-                      <motion.div
-                        className="h-full rounded-full bg-brand"
-                        initial={{ width: 0 }}
-                        whileInView={{
-                          width: `${Math.min(100, Math.max(0, ch.percentage))}%`,
-                        }}
-                        viewport={{ once: true }}
-                        transition={{ duration: 0.7, ease: EASE_EDITORIAL }}
-                      />
-                    </div>
+                    <Progress
+                      value={Math.min(100, Math.max(0, ch.percentage))}
+                      className="h-1.5"
+                    />
                   </div>
                 ))}
               </div>
@@ -529,7 +585,8 @@ export function OverviewTab({
                         </span>
                         <Badge
                           variant="outline"
-                          className="shrink-0 text-[10px] sm:text-[11px]"
+                          size="sm"
+                          className="shrink-0"
                         >
                           {tx.category}
                         </Badge>

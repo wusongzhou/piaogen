@@ -6,14 +6,20 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   KeyRound,
-  Loader2,
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { BeianLinks } from "@/components/beian-links";
 import {
@@ -182,7 +188,7 @@ export default function LoginPage() {
                 >
                   {loading ? (
                     <>
-                      <Loader2 className="size-4 animate-spin" />
+                      <Spinner className="size-4" />
                       验证中...
                     </>
                   ) : (
@@ -206,50 +212,65 @@ export default function LoginPage() {
                       htmlFor="totp-code"
                       className="text-xs text-[#5E5246]"
                     >
+                      {!useRecovery && (
+                        <ShieldCheck className="size-3.5 text-brand-deep" />
+                      )}
                       {useRecovery ? "备用恢复码" : "6 位动态验证码"}
                     </Label>
-                    <button
+                    <Button
                       type="button"
+                      variant="link"
+                      size="xs"
                       onClick={() => {
                         setUseRecovery((v) => !v);
                         setCode("");
                         setError(null);
                       }}
-                      className="cursor-pointer text-[11px] text-brand-deep hover:underline"
+                      className="h-auto p-0 text-[11px] font-normal text-brand-deep"
                     >
                       {useRecovery ? "动态验证码" : "备用恢复码"}
-                    </button>
+                    </Button>
                   </div>
-                  <div className="relative">
-                    {useRecovery ? (
+                  {useRecovery ? (
+                    <div className="relative">
                       <KeyRound className="pointer-events-none absolute left-3 top-2.5 size-4 text-[#9C6644]" />
-                    ) : (
-                      <ShieldCheck className="pointer-events-none absolute left-3 top-3 size-4 text-brand-deep" />
-                    )}
-                    <Input
+                      <Input
+                        id="totp-code"
+                        type="text"
+                        inputMode="text"
+                        autoComplete="one-time-code"
+                        value={code}
+                        onChange={(e) =>
+                          setCode(e.target.value.toUpperCase().slice(0, 12))
+                        }
+                        placeholder="XXXX-XXXX"
+                        className="h-10 rounded-xl border-[#C99B6B]/45 bg-[#FAF7F0]/90 pl-9 font-mono uppercase tracking-widest"
+                        required
+                        autoFocus
+                      />
+                    </div>
+                  ) : (
+                    <InputOTP
                       id="totp-code"
-                      type="text"
-                      inputMode={useRecovery ? "text" : "numeric"}
+                      maxLength={6}
+                      pattern={REGEXP_ONLY_DIGITS}
                       autoComplete="one-time-code"
                       value={code}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        if (useRecovery) {
-                          setCode(raw.toUpperCase().slice(0, 12));
-                        } else {
-                          setCode(raw.replace(/\D/g, "").slice(0, 6));
-                        }
-                      }}
-                      placeholder={useRecovery ? "XXXX-XXXX" : "000000"}
-                      className={
-                        useRecovery
-                          ? "h-10 rounded-xl border-[#C99B6B]/45 bg-[#FAF7F0]/90 pl-9 font-mono uppercase tracking-widest"
-                          : "h-10 rounded-xl border-[#C99B6B]/45 bg-[#FAF7F0]/90 pl-9 text-center font-mono text-base tracking-[0.35em]"
-                      }
-                      required
+                      onChange={setCode}
                       autoFocus
-                    />
-                  </div>
+                      containerClassName="w-full"
+                    >
+                      <InputOTPGroup className="w-full">
+                        {Array.from({ length: 6 }).map((_, idx) => (
+                          <InputOTPSlot
+                            key={idx}
+                            index={idx}
+                            className="h-10 flex-1 border-[#C99B6B]/45 bg-[#FAF7F0]/90 font-mono text-base"
+                          />
+                        ))}
+                      </InputOTPGroup>
+                    </InputOTP>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between rounded-xl border border-[#C99B6B]/30 bg-[#F3ECE0]/75 px-3 py-2">
@@ -291,7 +312,7 @@ export default function LoginPage() {
                 >
                   {loading ? (
                     <>
-                      <Loader2 className="size-4 animate-spin" />
+                      <Spinner className="size-4" />
                       验证中...
                     </>
                   ) : (
@@ -299,18 +320,20 @@ export default function LoginPage() {
                   )}
                 </Button>
 
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="xs"
                   onClick={() => {
                     setStep("password");
                     setCode("");
                     setError(null);
                   }}
-                  className="flex w-full cursor-pointer items-center justify-center gap-1 pt-0.5 text-xs text-muted-foreground hover:text-foreground"
+                  className="w-full rounded-full text-muted-foreground hover:text-foreground"
                 >
                   <ArrowLeft className="size-3" />
                   返回
-                </button>
+                </Button>
               </motion.form>
             )}
           </AnimatePresence>
@@ -320,19 +343,24 @@ export default function LoginPage() {
       <div className="mt-4 flex h-8 items-center justify-center">
         <AnimatePresence>
           {stage === "drawn" && !reduced && (
-            <motion.button
+            <motion.div
               key="reseal-btn"
-              type="button"
-              onClick={handleReseal}
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.25, delay: 0.35 }}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground"
             >
-              <RotateCcw className="size-3" />
-              重新封包
-            </motion.button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={handleReseal}
+                className="rounded-full text-muted-foreground hover:bg-secondary/70 hover:text-foreground"
+              >
+                <RotateCcw className="size-3" />
+                重新封包
+              </Button>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>

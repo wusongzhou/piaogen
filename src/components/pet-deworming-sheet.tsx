@@ -5,17 +5,34 @@ import { motion } from "motion/react";
 import {
   Calendar,
   Check,
-  Loader2,
   PawPrint,
   Plus,
   Scale,
   Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { message } from "@/components/ui/message";
 import {
   Sheet,
   SheetContent,
@@ -23,7 +40,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { EASE_EDITORIAL, SPRING_PILL } from "@/components/motion-primitives";
+import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { EASE_EDITORIAL } from "@/components/motion-primitives";
 import { nowChinaDate } from "@/lib/time";
 import type {
   PetDewormingRecord,
@@ -94,9 +119,13 @@ function TrackCard({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">{title}</span>
         {isUrgent && (
-          <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[10px] font-medium text-brand-deep">
+          <Badge
+            variant="secondary"
+            size="sm"
+            className="h-5 bg-brand/15 px-2 text-[10px] text-brand-deep"
+          >
             {track.status === "overdue" ? "待驱虫" : "即将到期"}
-          </span>
+          </Badge>
         )}
       </div>
       <div
@@ -153,8 +182,9 @@ export function PetDewormingSheet({
 
   const [submitting, setSubmitting] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deletingRecord, setDeletingRecord] =
+    useState<PetDewormingRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -203,7 +233,7 @@ export function PetDewormingSheet({
     try {
       const parsedWeight = weightKg.trim() ? Number(weightKg.trim()) : null;
       if (parsedWeight !== null && Number.isNaN(parsedWeight)) {
-        message.error("体重请输入有效数字");
+        toast.error("体重请输入有效数字");
         setSubmitting(false);
         return;
       }
@@ -222,7 +252,7 @@ export function PetDewormingSheet({
       });
       const data = await res.json();
       if (!res.ok) {
-        message.error(data.error || "保存驱虫记录失败");
+        toast.error(data.error || "保存驱虫记录失败");
         return;
       }
 
@@ -238,28 +268,25 @@ export function PetDewormingSheet({
       setWeightKg("");
       setNote("");
       setSavedNotice(true);
-      message.success("已记录妞妞本次驱虫");
+      toast.success("已记录妞妞本次驱虫");
       window.setTimeout(() => setSavedNotice(false), 2000);
     } catch {
-      message.error("网络请求失败，请稍后重试");
+      toast.error("网络请求失败，请稍后重试");
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleDelete(id: number) {
-    if (confirmDeleteId !== id) {
-      setConfirmDeleteId(id);
-      return;
-    }
-    setDeletingId(id);
+  async function handleConfirmDelete() {
+    if (!deletingRecord || deleting) return;
+    setDeleting(true);
     try {
-      const res = await fetch(`/api/pet/deworming/${id}`, {
+      const res = await fetch(`/api/pet/deworming/${deletingRecord.id}`, {
         method: "DELETE",
       });
       const data = await res.json();
       if (!res.ok) {
-        message.error(data.error || "删除记录失败");
+        toast.error(data.error || "删除记录失败");
         return;
       }
       if (data.summary) {
@@ -269,12 +296,12 @@ export function PetDewormingSheet({
       if (Array.isArray(data.records)) {
         setRecords(data.records);
       }
-      setConfirmDeleteId(null);
-      message.success("已删除该条驱虫记录");
+      setDeletingRecord(null);
+      toast.success("已删除该条驱虫记录");
     } catch {
-      message.error("删除请求失败");
+      toast.error("删除请求失败");
     } finally {
-      setDeletingId(null);
+      setDeleting(false);
     }
   }
 
@@ -283,7 +310,7 @@ export function PetDewormingSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-[100dvh] w-full flex-col gap-0 overflow-hidden border-l border-border bg-background p-0 sm:max-w-md">
-        <SheetHeader className="shrink-0 border-b border-border/80 bg-card/60 px-6 py-4 backdrop-blur-sm">
+        <SheetHeader className="shrink-0 border-b border-border/80 bg-card/60 px-4 py-4 backdrop-blur-sm sm:px-6">
           <SheetTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
             <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
               <PawPrint className="size-3.5" />
@@ -295,7 +322,7 @@ export function PetDewormingSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 py-5">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
           {/* Dual-track countdown cards */}
           <div className="grid grid-cols-2 gap-3">
             <TrackCard
@@ -337,32 +364,22 @@ export function PetDewormingSheet({
             </div>
 
             {/* Type segmented control */}
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-secondary/75 p-1">
-              {TYPE_OPTIONS.map((opt) => {
-                const active = dewormType === opt.value;
-                return (
-                  <button
+            <Tabs
+              value={dewormType}
+              onValueChange={(v) => handleSelectType(v as PetDewormingType)}
+            >
+              <TabsList className="grid h-9 w-full grid-cols-3 rounded-xl bg-secondary/75 p-1">
+                {TYPE_OPTIONS.map((opt) => (
+                  <TabsTrigger
                     key={opt.value}
-                    type="button"
-                    onClick={() => handleSelectType(opt.value)}
-                    className={`relative cursor-pointer rounded-lg py-1.5 text-xs transition-colors ${
-                      active
-                        ? "font-medium text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
+                    value={opt.value}
+                    className="rounded-lg text-xs"
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="pet-deworm-type-pill"
-                        transition={SPRING_PILL}
-                        className="absolute inset-0 rounded-lg bg-card shadow-xs"
-                      />
-                    )}
-                    <span className="relative z-10">{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+                    {opt.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
 
             {/* Brand presets + input */}
             <div className="space-y-2">
@@ -370,25 +387,29 @@ export function PetDewormingSheet({
                 <Label htmlFor="pet-brand" className="text-xs">
                   驱虫药品
                 </Label>
-                <div className="flex flex-wrap gap-1">
-                  {BRAND_PRESETS[dewormType].map((preset) => {
-                    const selected = brand.trim() === preset;
-                    return (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setBrand(selected ? "" : preset)}
-                        className={`cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
-                          selected
-                            ? "border-brand/50 bg-brand-soft text-brand-deep"
-                            : "border-border bg-background text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    );
-                  })}
-                </div>
+                <ToggleGroup
+                  type="single"
+                  spacing={1}
+                  value={
+                    BRAND_PRESETS[dewormType].includes(brand.trim())
+                      ? brand.trim()
+                      : ""
+                  }
+                  onValueChange={setBrand}
+                  className="flex flex-wrap"
+                >
+                  {BRAND_PRESETS[dewormType].map((preset) => (
+                    <ToggleGroupItem
+                      key={preset}
+                      value={preset}
+                      variant="outline"
+                      size="xs"
+                      className="h-6 rounded-full px-2 text-[11px] data-[state=on]:border-brand/50 data-[state=on]:bg-brand-soft data-[state=on]:text-brand-deep"
+                    >
+                      {preset}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
               </div>
               <Input
                 id="pet-brand"
@@ -406,13 +427,15 @@ export function PetDewormingSheet({
                 <Label htmlFor="pet-date" className="text-xs">
                   驱虫日期
                 </Label>
-                <Input
+                <DatePicker
                   id="pet-date"
-                  type="date"
                   value={dewormDate}
-                  onChange={(e) => setDewormDate(e.target.value)}
-                  className="h-9 rounded-xl text-xs tabular-nums"
-                  required
+                  onChange={(v) => {
+                    if (v) setDewormDate(v);
+                  }}
+                  placeholder="选择驱虫日期"
+                  ariaLabel="驱虫日期"
+                  className="rounded-xl text-xs"
                 />
               </div>
               <div className="space-y-1.5">
@@ -420,22 +443,27 @@ export function PetDewormingSheet({
                   <Label htmlFor="pet-cycle" className="text-xs">
                     周期（天）
                   </Label>
-                  <div className="flex gap-1">
+                  <ToggleGroup
+                    type="single"
+                    spacing={1}
+                    value={
+                      CYCLE_PRESETS.includes(cycleDays) ? String(cycleDays) : ""
+                    }
+                    onValueChange={(v) => {
+                      if (v) setCycleDays(Number(v));
+                    }}
+                  >
                     {CYCLE_PRESETS.map((d) => (
-                      <button
+                      <ToggleGroupItem
                         key={d}
-                        type="button"
-                        onClick={() => setCycleDays(d)}
-                        className={`cursor-pointer rounded px-1.5 py-0.5 text-[10px] transition-colors ${
-                          cycleDays === d
-                            ? "bg-brand-soft font-medium text-brand-deep"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
+                        value={String(d)}
+                        size="xs"
+                        className="h-5 min-w-0 rounded px-1.5 text-[10px] data-[state=on]:bg-brand-soft data-[state=on]:font-medium data-[state=on]:text-brand-deep"
                       >
                         {d}
-                      </button>
+                      </ToggleGroupItem>
                     ))}
-                  </div>
+                  </ToggleGroup>
                 </div>
                 <Input
                   id="pet-cycle"
@@ -492,7 +520,7 @@ export function PetDewormingSheet({
             >
               {submitting ? (
                 <>
-                  <Loader2 className="size-3.5 animate-spin" />
+                  <Spinner className="size-3.5" />
                   保存中...
                 </>
               ) : savedNotice ? (
@@ -522,19 +550,26 @@ export function PetDewormingSheet({
 
             {loading && records.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" />
+                <Spinner className="size-3.5" />
                 加载记录中...
               </div>
             ) : records.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border/80 bg-card/50 px-4 py-8 text-center text-xs text-muted-foreground">
-                还没有妞妞的驱虫记录，在上方表单打个卡吧 🐾
-              </div>
+              <Empty className="bg-card/50 py-8">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <PawPrint />
+                  </EmptyMedia>
+                  <EmptyTitle className="text-sm">
+                    还没有妞妞的驱虫记录
+                  </EmptyTitle>
+                  <EmptyDescription className="text-xs">
+                    在上方表单打个卡吧
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             ) : (
               <div className="space-y-2.5">
-                {records.map((rec) => {
-                  const confirming = confirmDeleteId === rec.id;
-                  const deleting = deletingId === rec.id;
-                  return (
+                {records.map((rec) => (
                     <motion.div
                       key={rec.id}
                       layout
@@ -577,36 +612,66 @@ export function PetDewormingSheet({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={deleting}
-                        onClick={() => handleDelete(rec.id)}
-                        onBlur={() => {
-                          if (confirming) setConfirmDeleteId(null);
-                        }}
-                        className={`shrink-0 cursor-pointer rounded-lg px-2 py-1 text-[11px] transition-colors ${
-                          confirming
-                            ? "bg-destructive text-destructive-foreground"
-                            : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                        }`}
-                        title={confirming ? "再次点击确认删除" : "删除该条记录"}
-                      >
-                        {deleting ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : confirming ? (
-                          "确认"
-                        ) : (
-                          <Trash2 className="size-3.5" />
-                        )}
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => setDeletingRecord(rec)}
+                            className="shrink-0 rounded-full text-muted-foreground hover:text-destructive"
+                            aria-label="删除该条记录"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>删除记录</TooltipContent>
+                      </Tooltip>
                     </motion.div>
-                  );
-                })}
+                ))}
               </div>
             )}
           </div>
         </div>
       </SheetContent>
+
+      <AlertDialog
+        open={Boolean(deletingRecord)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !deleting) setDeletingRecord(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认删除这条驱虫记录？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deletingRecord
+                ? `即将删除 ${deletingRecord.deworm_date} 的「${getTypeLabel(deletingRecord.deworm_type)}${deletingRecord.brand ? ` · ${deletingRecord.brand}` : ""}」记录，删除后无法恢复。`
+                : "删除后无法恢复。"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDelete();
+              }}
+            >
+              {deleting ? (
+                <>
+                  <Spinner className="size-3.5" />
+                  删除中...
+                </>
+              ) : (
+                "确认删除"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Sheet>
   );
 }

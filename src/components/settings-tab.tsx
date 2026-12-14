@@ -10,7 +10,6 @@ import {
   Copy,
   Cpu,
   KeyRound,
-  Loader2,
   Mail,
   Play,
   RefreshCw,
@@ -19,6 +18,8 @@ import {
   Terminal,
   XCircle,
 } from "lucide-react";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
+import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -41,6 +53,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -57,7 +70,6 @@ import {
 } from "@/components/motion-primitives";
 import { PageHeader } from "@/components/page-header";
 import { formatChinaDateTime } from "@/lib/time";
-import { message } from "@/components/ui/message";
 import type {
   AiUsageOverview,
   AppSettings,
@@ -245,7 +257,15 @@ export function SettingsTab({
   }, []);
 
   useEffect(() => {
-    loadAllState();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        void loadAllState();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadAllState, refreshSignal]);
 
   const appendLog = useCallback((kind: LogLine["kind"], text: string) => {
@@ -317,14 +337,14 @@ export function SettingsTab({
                 "done",
                 `同步完成！共处理 ${evt.emailsSynced} 封邮件，提取 ${evt.transactionsSaved} 笔交易${usageStr}`
               );
-              message.success(
+              toast.success(
                 `同步完成：处理 ${evt.emailsSynced} 封邮件，提取 ${evt.transactionsSaved} 笔交易`
               );
               await loadAllState();
               onDataMutated();
             } else if (evt.type === "error") {
               appendLog("error", evt.message);
-              message.error(evt.message);
+              toast.error(evt.message);
             }
           } catch {
             // ignore malformed sse frame
@@ -345,7 +365,9 @@ export function SettingsTab({
   useEffect(() => {
     if (autoTriggerKey !== lastAutoKey.current) {
       lastAutoKey.current = autoTriggerKey;
-      handleStartSync();
+      Promise.resolve().then(() => {
+        void handleStartSync();
+      });
     }
   }, [autoTriggerKey, handleStartSync]);
 
@@ -364,18 +386,18 @@ export function SettingsTab({
               : ""
           }。`,
         });
-        message.success("QQ 邮箱 IMAP 连接正常");
+        toast.success("QQ 邮箱 IMAP 连接正常");
       } else {
         const errMsg = data.error || "连接测试失败";
         setImapTestResult({
           ok: false,
           message: errMsg,
         });
-        message.error(errMsg);
+        toast.error(errMsg);
       }
     } catch {
       setImapTestResult({ ok: false, message: "测试请求失败，请检查服务端状态" });
-      message.error("测试请求失败，请检查服务端状态");
+      toast.error("测试请求失败，请检查服务端状态");
     } finally {
       setTestingImap(false);
     }
@@ -389,15 +411,15 @@ export function SettingsTab({
       );
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        message.error(data.error || "获取模型列表失败");
+        toast.error(data.error || "获取模型列表失败");
         return;
       }
       const nextModels = data.models ?? [];
       setSdkDefaultModel(data.defaultModel ?? null);
       setAvailableModels(nextModels);
-      message.success(`已拉取 ${nextModels.length} 个可用模型`);
+      toast.success(`已拉取 ${nextModels.length} 个可用模型`);
     } catch {
-      message.error("请求模型列表失败，请检查服务端状态");
+      toast.error("请求模型列表失败，请检查服务端状态");
     } finally {
       setLoadingModels(false);
     }
@@ -416,13 +438,13 @@ export function SettingsTab({
       });
       const data = await res.json();
       if (!res.ok) {
-        message.error(data.error || "保存模型配置失败");
+        toast.error(data.error || "保存模型配置失败");
         return;
       }
       if (data.settings) setSettings(data.settings);
-      message.success("AI 模型配置已保存，下次同步或对话时生效");
+      toast.success("AI 模型配置已保存，下次同步或对话时生效");
     } catch {
-      message.error("保存模型配置请求失败");
+      toast.error("保存模型配置请求失败");
     } finally {
       setSavingModels(false);
     }
@@ -431,11 +453,11 @@ export function SettingsTab({
   async function handleSaveCronSettings() {
     const parsedDays = Number(settings.default_sync_days.trim());
     if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 365) {
-      message.error("默认回溯天数必须为 1 到 365 之间的整数");
+      toast.error("默认回溯天数必须为 1 到 365 之间的整数");
       return;
     }
     if (!settings.cron_expression.trim()) {
-      message.error("Cron 表达式不能为空");
+      toast.error("Cron 表达式不能为空");
       return;
     }
 
@@ -452,7 +474,7 @@ export function SettingsTab({
       });
       const data = await res.json();
       if (!res.ok) {
-        message.error(data.error || "保存定时同步规则失败");
+        toast.error(data.error || "保存定时同步规则失败");
         return;
       }
       if (data.settings) {
@@ -463,9 +485,9 @@ export function SettingsTab({
         }
       }
       if (data.cron) setCronActive(Boolean(data.cron.active));
-      message.success(`定时同步规则已保存（默认回溯 ${parsedDays} 天）`);
+      toast.success(`定时同步规则已保存（默认回溯 ${parsedDays} 天）`);
     } catch {
-      message.error("保存请求失败，请检查网络连接");
+      toast.error("保存请求失败，请检查网络连接");
     } finally {
       setSavingCron(false);
     }
@@ -484,13 +506,13 @@ export function SettingsTab({
       });
       const data = await res.json();
       if (!res.ok) {
-        message.error(data.error || "保存邮件匹配规则失败");
+        toast.error(data.error || "保存邮件匹配规则失败");
         return;
       }
       if (data.settings) setSettings(data.settings);
-      message.success("邮件匹配规则已保存");
+      toast.success("邮件匹配规则已保存");
     } catch {
-      message.error("保存请求失败，请检查网络连接");
+      toast.error("保存请求失败，请检查网络连接");
     } finally {
       setSavingMail(false);
     }
@@ -500,10 +522,10 @@ export function SettingsTab({
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(label);
-      message.success("已复制到剪贴板");
+      toast.success("已复制到剪贴板");
       setTimeout(() => setCopiedKey((k) => (k === label ? null : k)), 1800);
     } catch {
-      message.error("复制失败，请手动复制");
+      toast.error("复制失败，请手动复制");
     }
   }
 
@@ -514,7 +536,7 @@ export function SettingsTab({
       const res = await fetch("/api/auth/2fa/setup", { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
-        message.error(data.error || "生成绑定二维码失败");
+        toast.error(data.error || "生成绑定二维码失败");
         return;
       }
       setTotpSetup({
@@ -523,9 +545,9 @@ export function SettingsTab({
         otpauthUrl: data.otpauthUrl,
       });
       setTotpConfirmCode("");
-      message.info("请使用手机验证器扫描二维码完成绑定");
+      toast.info("请使用手机验证器扫描二维码完成绑定");
     } catch {
-      message.error("请求失败，请检查服务端状态");
+      toast.error("请求失败，请检查服务端状态");
     } finally {
       setTotpBusy(false);
     }
@@ -542,16 +564,16 @@ export function SettingsTab({
       });
       const data = await res.json();
       if (!res.ok) {
-        message.error(data.error || "验证失败");
+        toast.error(data.error || "验证失败");
         return;
       }
       setTotpSetup(null);
       setTotpConfirmCode("");
       setRecoveryCodes(data.recoveryCodes ?? []);
-      message.success("两步验证（TOTP）已开启，请妥善保存备用恢复码");
+      toast.success("两步验证（TOTP）已开启，请妥善保存备用恢复码");
       await loadAllState();
     } catch {
-      message.error("启用请求失败，请重试");
+      toast.error("启用请求失败，请重试");
     } finally {
       setTotpBusy(false);
     }
@@ -573,21 +595,21 @@ export function SettingsTab({
       });
       const data = await res.json();
       if (!res.ok) {
-        message.error(data.error || "操作失败");
+        toast.error(data.error || "操作失败");
         return;
       }
       if (totpActionMode === "regenerate") {
         setRecoveryCodes(data.recoveryCodes ?? []);
-        message.success("已重新生成 8 个一次性备用恢复码，旧恢复码已作废");
+        toast.success("已重新生成 8 个一次性备用恢复码，旧恢复码已作废");
       } else {
         setRecoveryCodes(null);
-        message.success("已关闭两步验证");
+        toast.success("已关闭两步验证");
       }
       setTotpActionMode("none");
       setTotpManageCode("");
       await loadAllState();
     } catch {
-      message.error("请求失败，请稍后重试");
+      toast.error("请求失败，请稍后重试");
     } finally {
       setTotpBusy(false);
     }
@@ -648,7 +670,7 @@ export function SettingsTab({
         <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
-              <CardHeader className="px-4 pb-3 sm:px-6">
+              <CardHeader className="pb-3">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
                     <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-foreground/80">
@@ -670,7 +692,7 @@ export function SettingsTab({
                     : "请在环境变量中配置 QQ_EMAIL 与 QQ_IMAP_AUTH_CODE"}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-3 px-4 sm:px-6">
+              <CardContent className="space-y-3">
                 <Button
                   variant="outline"
                   size="sm"
@@ -680,7 +702,7 @@ export function SettingsTab({
                 >
                   {testingImap ? (
                     <>
-                      <Loader2 className="size-4 animate-spin" />
+                      <Spinner className="size-4" />
                       正在测试 IMAP 连通性...
                     </>
                   ) : (
@@ -708,7 +730,7 @@ export function SettingsTab({
             </Card>
 
             <Card>
-              <CardHeader className="px-4 pb-3 sm:px-6">
+              <CardHeader className="pb-3">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
                     <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
@@ -731,7 +753,7 @@ export function SettingsTab({
                   </code>
                 </CardDescription>
               </CardHeader>
-              <CardContent className="px-4 sm:px-6">
+              <CardContent>
                 <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                   <div className="flex items-center justify-between gap-3 sm:justify-start">
                     <Select
@@ -742,7 +764,7 @@ export function SettingsTab({
                       }}
                       disabled={syncing}
                     >
-                      <SelectTrigger className="w-[140px] rounded-full">
+                      <SelectTrigger className="flex-1 rounded-full sm:w-[140px] sm:flex-none">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -777,7 +799,7 @@ export function SettingsTab({
                   >
                     {syncing ? (
                       <>
-                        <Loader2 className="size-4 animate-spin" />
+                        <Spinner className="size-4" />
                         同步解析中...
                       </>
                     ) : (
@@ -794,7 +816,7 @@ export function SettingsTab({
 
           {/* Live SSE Log Console */}
           <Card>
-            <CardHeader className="px-4 pb-3 sm:px-6">
+            <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
                 <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-foreground/80">
                   <Terminal className="size-3.5" />
@@ -808,7 +830,7 @@ export function SettingsTab({
                 )}
               </CardTitle>
             </CardHeader>
-            <CardContent className="px-4 sm:px-6">
+            <CardContent>
               <ScrollArea className="h-[220px] rounded-xl border border-[#2D2C29] bg-[#191918] p-3.5 font-mono text-xs text-[#ECEAE2] sm:p-4">
                 {logs.length === 0 ? (
                   <div className="text-[#9E9B92]">
@@ -853,12 +875,12 @@ export function SettingsTab({
           {/* Synced Emails & Run History */}
           <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
             <Card>
-              <CardHeader className="px-4 sm:px-6">
+              <CardHeader>
                 <CardTitle className="font-serif text-lg font-medium">
                   已同步账单邮件
                 </CardTitle>
               </CardHeader>
-              <CardContent className="px-4 sm:px-6">
+              <CardContent>
                 {/* Mobile list */}
                 <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
                   {loadingHistory && syncedEmails.length === 0 ? (
@@ -878,9 +900,14 @@ export function SettingsTab({
                       </div>
                     ))
                   ) : syncedEmails.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-muted-foreground">
-                      暂无已同步邮件
-                    </div>
+                    <Empty className="border-0 py-6">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <Mail />
+                        </EmptyMedia>
+                        <EmptyTitle className="text-sm">暂无已同步邮件</EmptyTitle>
+                      </EmptyHeader>
+                    </Empty>
                   ) : (
                     syncedEmails.slice(0, 10).map((mail) => (
                       <div
@@ -952,11 +979,17 @@ export function SettingsTab({
                         ))
                       ) : syncedEmails.length === 0 ? (
                         <TableRow>
-                          <TableCell
-                            colSpan={4}
-                            className="py-6 text-center text-muted-foreground"
-                          >
-                            暂无已同步邮件
+                          <TableCell colSpan={4} className="p-2">
+                            <Empty className="border-0 py-6">
+                              <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                  <Mail />
+                                </EmptyMedia>
+                                <EmptyTitle className="text-sm">
+                                  暂无已同步邮件
+                                </EmptyTitle>
+                              </EmptyHeader>
+                            </Empty>
                           </TableCell>
                         </TableRow>
                       ) : (
@@ -1000,12 +1033,12 @@ export function SettingsTab({
             </Card>
 
             <Card>
-              <CardHeader className="px-4 sm:px-6">
+              <CardHeader>
                 <CardTitle className="font-serif text-lg font-medium">
                   同步任务执行记录
                 </CardTitle>
               </CardHeader>
-              <CardContent className="px-4 sm:px-6">
+              <CardContent>
                 {/* Mobile list */}
                 <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
                   {loadingHistory && syncRuns.length === 0 ? (
@@ -1025,9 +1058,16 @@ export function SettingsTab({
                       </div>
                     ))
                   ) : syncRuns.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-muted-foreground">
-                      暂无同步任务执行记录
-                    </div>
+                    <Empty className="border-0 py-6">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <Clock />
+                        </EmptyMedia>
+                        <EmptyTitle className="text-sm">
+                          暂无同步任务执行记录
+                        </EmptyTitle>
+                      </EmptyHeader>
+                    </Empty>
                   ) : (
                     syncRuns.slice(0, 10).map((run) => {
                       const runTokens =
@@ -1039,12 +1079,13 @@ export function SettingsTab({
                         >
                           <div className="space-y-1">
                             <div className="flex items-center gap-1.5">
-                              <Badge variant="outline" className="text-[10px]">
+                              <Badge variant="outline" size="sm" className="text-[10px]">
                                 {run.trigger_type === "cron"
                                   ? "定时"
                                   : "手动"}
                               </Badge>
                               <Badge
+                                size="sm"
                                 className={`text-[10px] ${
                                   run.status === "success"
                                     ? "border-[#D2DFCA] bg-sage-soft text-sage hover:bg-sage-soft"
@@ -1121,11 +1162,17 @@ export function SettingsTab({
                         ))
                       ) : syncRuns.length === 0 ? (
                         <TableRow>
-                          <TableCell
-                            colSpan={4}
-                            className="py-6 text-center text-muted-foreground"
-                          >
-                            暂无同步任务执行记录
+                          <TableCell colSpan={4} className="p-2">
+                            <Empty className="border-0 py-6">
+                              <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                  <Clock />
+                                </EmptyMedia>
+                                <EmptyTitle className="text-sm">
+                                  暂无同步任务执行记录
+                                </EmptyTitle>
+                              </EmptyHeader>
+                            </Empty>
                           </TableCell>
                         </TableRow>
                       ) : (
@@ -1136,19 +1183,20 @@ export function SettingsTab({
                             <TableRow key={run.id}>
                               <TableCell className="text-xs">
                                 <div className="flex items-center gap-1.5">
-                                  <Badge variant="outline" className="text-[10px]">
+                                  <Badge variant="outline" size="sm" className="text-[10px]">
                                     {run.trigger_type === "cron"
                                       ? "定时"
                                       : "手动"}
                                   </Badge>
                                   <Badge
-                                    className={
+                                    size="sm"
+                                    className={`text-[10px] ${
                                       run.status === "success"
                                         ? "border-[#D2DFCA] bg-sage-soft text-sage hover:bg-sage-soft"
                                         : run.status === "error"
                                           ? "border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/10"
                                           : ""
-                                    }
+                                    }`}
                                     variant={
                                       run.status === "running"
                                         ? "secondary"
@@ -1209,7 +1257,7 @@ export function SettingsTab({
           >
             {loadingModels ? (
               <>
-                <Loader2 className="size-3.5 animate-spin" />
+                <Spinner className="size-3.5" />
                 正在探测 SDK 模型...
               </>
             ) : (
@@ -1423,11 +1471,17 @@ export function SettingsTab({
                   <TableBody>
                     {!aiUsage || aiUsage.recentLogs.length === 0 ? (
                       <TableRow>
-                        <TableCell
-                          colSpan={6}
-                          className="py-6 text-center text-muted-foreground"
-                        >
-                          暂无 AI 调用记录（执行一次同步或向 AI 助手提问后自动记录）
+                        <TableCell colSpan={6} className="p-2">
+                          <Empty className="border-0 py-6">
+                            <EmptyHeader>
+                              <EmptyMedia variant="icon">
+                                <Bot />
+                              </EmptyMedia>
+                              <EmptyTitle className="text-sm">
+                                暂无 AI 调用记录
+                              </EmptyTitle>
+                            </EmptyHeader>
+                          </Empty>
                         </TableCell>
                       </TableRow>
                     ) : (
@@ -1472,9 +1526,14 @@ export function SettingsTab({
               {/* Mobile list */}
               <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
                 {!aiUsage || aiUsage.recentLogs.length === 0 ? (
-                  <div className="py-6 text-center text-xs text-muted-foreground">
-                    暂无 AI 调用记录
-                  </div>
+                  <Empty className="border-0 py-6">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <Bot />
+                      </EmptyMedia>
+                      <EmptyTitle className="text-sm">暂无 AI 调用记录</EmptyTitle>
+                    </EmptyHeader>
+                  </Empty>
                 ) : (
                   aiUsage.recentLogs.slice(0, 10).map((item) => (
                     <div key={item.id} className="space-y-1.5 p-3 text-xs">
@@ -1484,6 +1543,7 @@ export function SettingsTab({
                             variant={
                               item.scene === "sync" ? "secondary" : "outline"
                             }
+                            size="sm"
                             className="text-[10px]"
                           >
                             {item.scene === "sync" ? "同步" : "问答"}
@@ -1570,7 +1630,7 @@ export function SettingsTab({
                         (p) => p.value === settings.cron_expression
                       )
                         ? settings.cron_expression
-                        : ""
+                        : undefined
                     }
                     onValueChange={(v) =>
                       setSettings((prev) => ({ ...prev, cron_expression: v }))
@@ -1787,9 +1847,9 @@ export function SettingsTab({
                     </div>
                     <Button
                       type="button"
-                      size="sm"
+                      size="xs"
                       variant="outline"
-                      className="h-7 rounded-full border-[#D6B7A5] bg-card px-3 text-xs"
+                      className="rounded-full border-[#D6B7A5] bg-card px-3"
                       onClick={() =>
                         handleCopyText("recovery", recoveryCodes.join("\n"))
                       }
@@ -1814,9 +1874,9 @@ export function SettingsTab({
                   <div className="flex justify-end">
                     <Button
                       type="button"
-                      size="sm"
+                      size="xs"
                       variant="ghost"
-                      className="h-7 rounded-full text-xs text-[#5D3F30]"
+                      className="rounded-full text-[#5D3F30]"
                       onClick={() => setRecoveryCodes(null)}
                     >
                       我已妥善保存，收起列表
@@ -1835,7 +1895,7 @@ export function SettingsTab({
                 >
                   {totpBusy ? (
                     <>
-                      <Loader2 className="size-4 animate-spin" />
+                      <Spinner className="size-4" />
                       正在生成密钥...
                     </>
                   ) : (
@@ -1894,21 +1954,20 @@ export function SettingsTab({
                       <Label htmlFor="totp-confirm-code">
                         第 2 步：输入验证器显示的 6 位数字完成启用
                       </Label>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <Input
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <InputOTP
                           id="totp-confirm-code"
-                          type="text"
-                          inputMode="numeric"
+                          maxLength={6}
+                          pattern={REGEXP_ONLY_DIGITS}
                           value={totpConfirmCode}
-                          onChange={(e) =>
-                            setTotpConfirmCode(
-                              e.target.value.replace(/\D/g, "").slice(0, 6)
-                            )
-                          }
-                          placeholder="000000"
-                          className="font-mono tracking-[0.25em] sm:w-40"
-                          required
-                        />
+                          onChange={setTotpConfirmCode}
+                        >
+                          <InputOTPGroup>
+                            {Array.from({ length: 6 }).map((_, idx) => (
+                              <InputOTPSlot key={idx} index={idx} />
+                            ))}
+                          </InputOTPGroup>
+                        </InputOTP>
                         <Button
                           type="submit"
                           disabled={totpBusy || totpConfirmCode.length < 6}
@@ -1916,7 +1975,7 @@ export function SettingsTab({
                         >
                           {totpBusy ? (
                             <>
-                              <Loader2 className="size-4 animate-spin" />
+                              <Spinner className="size-4" />
                               验证中...
                             </>
                           ) : (
@@ -1985,20 +2044,32 @@ export function SettingsTab({
                           ? "请输入当前验证器 6 位动态码以重新生成 8 个恢复码（旧恢复码将立即失效）"
                           : "请输入当前 6 位动态码或恢复码以确认关闭两步验证"}
                       </Label>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <Input
-                          id="totp-manage-code"
-                          type="text"
-                          value={totpManageCode}
-                          onChange={(e) => setTotpManageCode(e.target.value)}
-                          placeholder={
-                            totpActionMode === "regenerate"
-                              ? "输入 6 位动态码"
-                              : "输入 6 位动态码或 XXXX-XXXX"
-                          }
-                          className="font-mono sm:w-56"
-                          required
-                        />
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        {totpActionMode === "regenerate" ? (
+                          <InputOTP
+                            id="totp-manage-code"
+                            maxLength={6}
+                            pattern={REGEXP_ONLY_DIGITS}
+                            value={totpManageCode}
+                            onChange={setTotpManageCode}
+                          >
+                            <InputOTPGroup>
+                              {Array.from({ length: 6 }).map((_, idx) => (
+                                <InputOTPSlot key={idx} index={idx} />
+                              ))}
+                            </InputOTPGroup>
+                          </InputOTP>
+                        ) : (
+                          <Input
+                            id="totp-manage-code"
+                            type="text"
+                            value={totpManageCode}
+                            onChange={(e) => setTotpManageCode(e.target.value)}
+                            placeholder="输入 6 位动态码或 XXXX-XXXX"
+                            className="font-mono sm:w-56"
+                            required
+                          />
+                        )}
                         <Button
                           type="submit"
                           variant={
@@ -2006,12 +2077,17 @@ export function SettingsTab({
                               ? "destructive"
                               : "default"
                           }
-                          disabled={totpBusy || !totpManageCode.trim()}
+                          disabled={
+                            totpBusy ||
+                            (totpActionMode === "regenerate"
+                              ? totpManageCode.length < 6
+                              : !totpManageCode.trim())
+                          }
                           className="rounded-full px-5"
                         >
                           {totpBusy ? (
                             <>
-                              <Loader2 className="size-4 animate-spin" />
+                              <Spinner className="size-4" />
                               处理中...
                             </>
                           ) : totpActionMode === "regenerate" ? (

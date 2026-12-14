@@ -23,6 +23,11 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-chart-10: var(--chart-10);
+  --color-chart-9: var(--chart-9);
+  --color-chart-8: var(--chart-8);
+  --color-chart-7: var(--chart-7);
+  --color-chart-6: var(--chart-6);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -81,6 +86,11 @@
   --chart-3: #788C5D;
   --chart-4: #6A9BCC;
   --chart-5: #C49A52;
+  --chart-6: #9E7B8C;
+  --chart-7: #5A8A87;
+  --chart-8: #B5654D;
+  --chart-9: #8C8980;
+  --chart-10: #C2B9A7;
   --sidebar: #FAF9F5;
   --sidebar-foreground: #141413;
   --sidebar-primary: #141413;

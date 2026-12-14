@@ -1,21 +1,37 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { LayoutGroup, motion } from "motion/react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Download,
   Pencil,
+  ReceiptText,
   Search,
-  Trash2,
-  ChevronLeft,
-  ChevronRight,
-  ArrowUpDown,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { message } from "@/components/ui/message";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { DateRangePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogContent,
@@ -24,8 +40,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -34,6 +65,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -42,13 +74,44 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   AnimatedNumber,
-  SPRING_PILL,
   TypewriterText,
 } from "@/components/motion-primitives";
 import { PageHeader } from "@/components/page-header";
 import { BILL_CATEGORIES, type TransactionRecord } from "@/lib/types";
+
+function getPageNumbers(
+  current: number,
+  totalPages: number
+): (number | "ellipsis")[] {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = new Set<number>([1, totalPages]);
+  for (
+    let p = Math.max(1, current - 1);
+    p <= Math.min(totalPages, current + 1);
+    p++
+  ) {
+    pages.add(p);
+  }
+  const sorted = Array.from(pages).sort((a, b) => a - b);
+  const result: (number | "ellipsis")[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) {
+      result.push("ellipsis");
+    }
+    result.push(sorted[i]);
+  }
+  return result;
+}
 
 interface TransactionsTabProps {
   refreshSignal: number;
@@ -87,6 +150,8 @@ export function TransactionsTab({
   const [editCategory, setEditCategory] = useState("其他");
   const [editNote, setEditNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deletingTx, setDeletingTx] = useState<TransactionRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const buildQueryString = useCallback(
     (includePage = true) => {
@@ -146,7 +211,7 @@ export function TransactionsTab({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        message.error(data?.error || "更新分类失败，请稍后重试");
+        toast.error(data?.error || "更新分类失败，请稍后重试");
         return;
       }
       setItems((prev) =>
@@ -154,10 +219,10 @@ export function TransactionsTab({
           item.id === txId ? { ...item, category: newCategory } : item
         )
       );
-      message.success("分类已更新");
+      toast.success("分类已更新");
       onDataMutated();
     } catch {
-      message.error("更新分类请求失败，请检查网络连接");
+      toast.error("更新分类请求失败，请检查网络连接");
     }
   }
 
@@ -183,35 +248,40 @@ export function TransactionsTab({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        message.error(data?.error || "保存交易修改失败，请重试");
+        toast.error(data?.error || "保存交易修改失败，请重试");
         return;
       }
       setEditingTx(null);
-      message.success("交易明细已更新");
+      toast.success("交易明细已更新");
       await loadTransactions();
       onDataMutated();
     } catch {
-      message.error("保存请求失败，请检查网络连接");
+      toast.error("保存请求失败，请检查网络连接");
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleDelete(txId: number) {
+  async function handleConfirmDelete() {
+    if (!deletingTx || deleting) return;
+    setDeleting(true);
     try {
-      const res = await fetch(`/api/transactions/${txId}`, {
+      const res = await fetch(`/api/transactions/${deletingTx.id}`, {
         method: "DELETE",
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        message.error(data?.error || "删除交易失败，请稍后重试");
+        toast.error(data?.error || "删除交易失败，请稍后重试");
         return;
       }
-      message.success("交易记录已删除");
+      setDeletingTx(null);
+      toast.success("交易记录已删除");
       await loadTransactions();
       onDataMutated();
     } catch {
-      message.error("删除请求失败，请检查网络连接");
+      toast.error("删除请求失败，请检查网络连接");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -229,8 +299,7 @@ export function TransactionsTab({
     (category !== "all" ? 1 : 0) +
     (channel !== "all" ? 1 : 0) +
     (cardLast4 !== "all" ? 1 : 0) +
-    (startDate ? 1 : 0) +
-    (endDate ? 1 : 0);
+    (startDate || endDate ? 1 : 0);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const exportUrl = `/api/transactions/export?${buildQueryString(false)}`;
@@ -241,238 +310,231 @@ export function TransactionsTab({
         eyebrow="消费明细"
         title={<TypewriterText text="每一笔，都有迹可循" />}
       />
-      <Card>
-        <CardHeader className="px-4 pb-3 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                共 <span className="font-medium text-foreground">{total}</span> 笔记录，合计{" "}
-                <span className="font-medium text-brand-deep tabular-nums">
-                  <AnimatedNumber
-                    value={totalAmount}
-                    format={(n) =>
-                      `¥${n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                    }
-                  />
-                </span>
-              </p>
+      <Collapsible open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <p className="text-xs text-muted-foreground sm:text-sm">
+                  共 <span className="font-medium text-foreground">{total}</span> 笔记录，合计{" "}
+                  <span className="font-medium text-brand-deep tabular-nums">
+                    <AnimatedNumber
+                      value={totalAmount}
+                      format={(n) =>
+                        `¥${n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                      }
+                    />
+                  </span>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <CollapsibleTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full md:hidden"
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                    筛选
+                    {activeFilterCount > 0 && (
+                      <Badge
+                        variant="secondary"
+                        size="sm"
+                        className="ml-0.5 h-4 min-w-4 px-1 text-[10px]"
+                      >
+                        {activeFilterCount}
+                      </Badge>
+                    )}
+                  </Button>
+                </CollapsibleTrigger>
+                <Button asChild variant="outline" size="sm" className="rounded-full">
+                  <a href={exportUrl}>
+                    <Download className="size-3.5" />
+                    <span className="sm:hidden">导出</span>
+                    <span className="hidden sm:inline">导出 CSV 表格</span>
+                  </a>
+                </Button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-full md:hidden"
-                onClick={() => setMobileFiltersOpen((v) => !v)}
-              >
-                <SlidersHorizontal className="size-3.5" />
-                筛选
-                {activeFilterCount > 0 && (
-                  <Badge variant="secondary" className="ml-0.5 px-1.5 text-[10px]">
-                    {activeFilterCount}
-                  </Badge>
-                )}
-              </Button>
-              <Button asChild variant="outline" size="sm" className="rounded-full">
-                <a href={exportUrl}>
-                  <Download className="size-4" />
-                  <span className="sm:hidden">导出</span>
-                  <span className="hidden sm:inline">导出 CSV 表格</span>
-                </a>
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
+          </CardHeader>
 
-        <CardContent className="space-y-4 px-4 sm:px-6">
-          {/* Search & filters warm oat toolbar */}
-          <div className="grid gap-3 rounded-xl border border-border/60 bg-secondary/45 p-3 md:grid-cols-6">
-            <div className="relative md:col-span-2">
-              <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-              <Input
-                value={keyword}
-                onChange={(e) => {
-                  setKeyword(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="搜索商户名称、原始描述或备注..."
-                className="pl-9"
-              />
-            </div>
-
-            {/* Collapsible on mobile, always inline on md+ */}
-            <div
-              className={`${
-                mobileFiltersOpen ? "grid" : "hidden"
-              } grid-cols-2 gap-3 md:col-span-4 md:grid md:grid-cols-4`}
-            >
-              <Select
-                value={category}
-                onValueChange={(v) => {
-                  setCategory(v);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="消费分类" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">全部分类</SelectItem>
-                  {Array.from(
-                    new Set([...BILL_CATEGORIES, ...filterOptions.categories])
-                  ).map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select
-                value={channel}
-                onValueChange={(v) => {
-                  setChannel(v);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="支付渠道" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">全部渠道</SelectItem>
-                  {filterOptions.channels.map((ch) => (
-                    <SelectItem key={ch} value={ch}>
-                      {ch}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <div className="space-y-1 md:space-y-0">
-                <Label className="text-[11px] text-muted-foreground md:hidden">
-                  开始日期
-                </Label>
+          <CardContent className="space-y-4">
+            {/* Search & filters warm oat toolbar */}
+            <div className="grid gap-3 rounded-xl border border-border/60 bg-secondary/45 p-3 md:grid-cols-6">
+              <div className="relative md:col-span-2">
+                <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
                 <Input
-                  type="date"
-                  value={startDate}
+                  value={keyword}
                   onChange={(e) => {
-                    setStartDate(e.target.value);
+                    setKeyword(e.target.value);
                     setPage(1);
                   }}
-                  aria-label="开始日期"
+                  placeholder="搜索商户名称、原始描述或备注..."
+                  className="pl-9"
                 />
               </div>
 
-              <div className="space-y-1 md:space-y-0">
-                <Label className="text-[11px] text-muted-foreground md:hidden">
-                  结束日期
-                </Label>
-                <Input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => {
-                    setEndDate(e.target.value);
+              {/* Collapsible on mobile, always inline on md+ */}
+              <CollapsibleContent
+                forceMount
+                className="grid grid-cols-2 gap-3 data-[state=closed]:hidden md:col-span-4 md:grid md:grid-cols-4 md:data-[state=closed]:grid"
+              >
+                <Select
+                  value={category}
+                  onValueChange={(v) => {
+                    setCategory(v);
                     setPage(1);
                   }}
-                  aria-label="结束日期"
-                />
-              </div>
-            </div>
-          </div>
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="消费分类" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部分类</SelectItem>
+                    {Array.from(
+                      new Set([...BILL_CATEGORIES, ...filterOptions.categories])
+                    ).map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {c}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
 
-          {/* Mobile Sort & Card Pills */}
-          <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
-            <div className="flex items-center gap-1.5 text-xs">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 px-2 text-xs"
-                onClick={() => toggleSort("trans_date")}
-              >
-                按时间{sortBy === "trans_date" ? (sortDir === "desc" ? "↓" : "↑") : ""}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 px-2 text-xs"
-                onClick={() => toggleSort("amount")}
-              >
-                按金额{sortBy === "amount" ? (sortDir === "desc" ? "↓" : "↑") : ""}
-              </Button>
+                <Select
+                  value={channel}
+                  onValueChange={(v) => {
+                    setChannel(v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="支付渠道" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部渠道</SelectItem>
+                    {filterOptions.channels.map((ch) => (
+                      <SelectItem key={ch} value={ch}>
+                        {ch}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <DateRangePicker
+                  startDate={startDate}
+                  endDate={endDate}
+                  onChange={({ startDate: nextStart, endDate: nextEnd }) => {
+                    setStartDate(nextStart);
+                    setEndDate(nextEnd);
+                    setPage(1);
+                  }}
+                  placeholder="选择日期范围"
+                  className="col-span-2"
+                />
+              </CollapsibleContent>
             </div>
-            {activeFilterCount > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 px-2 text-xs text-muted-foreground"
-                onClick={() => {
-                  setCategory("all");
-                  setChannel("all");
-                  setCardLast4("all");
-                  setStartDate("");
-                  setEndDate("");
+
+            {/* Mobile Sort & Reset Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
+              <ToggleGroup
+                type="single"
+                spacing={1.5}
+                value={sortBy}
+                onValueChange={(v) => {
+                  if (!v) {
+                    setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+                    setPage(1);
+                    return;
+                  }
+                  setSortBy(v as "trans_date" | "amount");
+                  setSortDir("desc");
                   setPage(1);
                 }}
               >
-                重置筛选
-              </Button>
-            )}
-          </div>
+                <ToggleGroupItem
+                  value="trans_date"
+                  variant="outline"
+                  size="xs"
+                  className="rounded-full px-3"
+                >
+                  按时间
+                  {sortBy === "trans_date" &&
+                    (sortDir === "desc" ? (
+                      <ArrowDown className="size-3" />
+                    ) : (
+                      <ArrowUp className="size-3" />
+                    ))}
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="amount"
+                  variant="outline"
+                  size="xs"
+                  className="rounded-full px-3"
+                >
+                  按金额
+                  {sortBy === "amount" &&
+                    (sortDir === "desc" ? (
+                      <ArrowDown className="size-3" />
+                    ) : (
+                      <ArrowUp className="size-3" />
+                    ))}
+                </ToggleGroupItem>
+              </ToggleGroup>
+              {activeFilterCount > 0 && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="rounded-full text-muted-foreground"
+                  onClick={() => {
+                    setCategory("all");
+                    setChannel("all");
+                    setCardLast4("all");
+                    setStartDate("");
+                    setEndDate("");
+                    setPage(1);
+                  }}
+                >
+                  重置筛选
+                </Button>
+              )}
+            </div>
 
-          {filterOptions.cards.length > 1 && (
-            <LayoutGroup id="card-filter">
+            {filterOptions.cards.length > 1 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="mr-1 text-muted-foreground">按卡尾号筛选：</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCardLast4("all");
-                    setPage(1);
+                <ToggleGroup
+                  type="single"
+                  spacing={1.5}
+                  value={cardLast4}
+                  onValueChange={(v) => {
+                    if (v) {
+                      setCardLast4(v);
+                      setPage(1);
+                    }
                   }}
-                  className={`relative h-7 cursor-pointer rounded-full px-3 text-xs font-medium transition-colors ${
-                    cardLast4 === "all"
-                      ? "text-primary-foreground"
-                      : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  }`}
+                  className="flex flex-wrap"
                 >
-                  {cardLast4 === "all" && (
-                    <motion.span
-                      layoutId="card-filter-pill"
-                      transition={SPRING_PILL}
-                      className="absolute inset-0 rounded-full bg-primary"
-                    />
-                  )}
-                  <span className="relative z-10">全部卡片</span>
-                </button>
-                {filterOptions.cards.map((c) => {
-                  const active = cardLast4 === c;
-                  return (
-                    <button
+                  <ToggleGroupItem
+                    value="all"
+                    size="xs"
+                    className="rounded-full px-3"
+                  >
+                    全部卡片
+                  </ToggleGroupItem>
+                  {filterOptions.cards.map((c) => (
+                    <ToggleGroupItem
                       key={c}
-                      type="button"
-                      onClick={() => {
-                        setCardLast4(c);
-                        setPage(1);
-                      }}
-                      className={`relative h-7 cursor-pointer rounded-full px-3 text-xs font-medium transition-colors ${
-                        active
-                          ? "text-primary-foreground"
-                          : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                      }`}
+                      value={c}
+                      size="xs"
+                      className="rounded-full px-3"
                     >
-                      {active && (
-                        <motion.span
-                          layoutId="card-filter-pill"
-                          transition={SPRING_PILL}
-                          className="absolute inset-0 rounded-full bg-primary"
-                        />
-                      )}
-                      <span className="relative z-10">尾号 {c}</span>
-                    </button>
-                  );
-                })}
+                      尾号 {c}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
               </div>
-            </LayoutGroup>
-          )}
+            )}
 
           {/* Mobile Card List (< md) */}
           <div
@@ -491,15 +553,22 @@ export function TransactionsTab({
                     <Skeleton className="h-4 w-16" />
                   </div>
                   <div className="flex items-center gap-2 pt-0.5">
-                    <Skeleton className="h-5 w-16 rounded-full" />
-                    <Skeleton className="h-7 w-24 rounded-lg" />
+                    <Skeleton className="h-7 w-18 rounded-full" />
+                    <Skeleton className="h-7 w-[104px] rounded-full" />
                   </div>
                 </div>
               ))
             ) : items.length === 0 ? (
-              <div className="py-8 text-center text-sm text-muted-foreground">
-                暂无符合条件的消费记录
-              </div>
+              <Empty className="border-0 py-8">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <ReceiptText />
+                  </EmptyMedia>
+                  <EmptyTitle className="text-base">
+                    暂无符合条件的消费记录
+                  </EmptyTitle>
+                </EmptyHeader>
+              </Empty>
             ) : (
               items.map((tx) => (
                 <div key={tx.id} className="space-y-2 p-3.5">
@@ -531,8 +600,8 @@ export function TransactionsTab({
                   )}
 
                   <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <div className="flex items-center gap-2">
-                      <Badge variant="outline" className="text-[11px]">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Badge variant="outline" size="md" className="max-w-[116px] truncate">
                         {tx.channel || "直接消费"}
                       </Badge>
                       <Select
@@ -541,7 +610,7 @@ export function TransactionsTab({
                           handleQuickCategoryChange(tx.id, val)
                         }
                       >
-                        <SelectTrigger size="sm" className="h-7 w-[108px] text-xs">
+                        <SelectTrigger size="xs" className="w-[104px] rounded-full text-xs">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -553,25 +622,35 @@ export function TransactionsTab({
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-8"
-                        onClick={() => openEditDialog(tx)}
-                        title="编辑商户与备注"
-                      >
-                        <Pencil className="size-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-muted-foreground hover:text-destructive"
-                        onClick={() => handleDelete(tx.id)}
-                        title="删除记录"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            className="rounded-full"
+                            onClick={() => openEditDialog(tx)}
+                            aria-label="编辑商户与备注"
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>编辑商户与备注</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            className="rounded-full text-muted-foreground hover:text-destructive"
+                            onClick={() => setDeletingTx(tx)}
+                            aria-label="删除记录"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>删除记录</TooltipContent>
+                      </Tooltip>
                     </div>
                   </div>
                 </div>
@@ -589,28 +668,32 @@ export function TransactionsTab({
               <TableHeader>
                 <TableRow>
                   <TableHead>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="xs"
                       onClick={() => toggleSort("trans_date")}
-                      className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
+                      className="-ml-2 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
                     >
                       交易时间
                       <ArrowUpDown className="size-3.5" />
-                    </button>
+                    </Button>
                   </TableHead>
                   <TableHead>商户 / 原始描述</TableHead>
                   <TableHead>支付渠道</TableHead>
                   <TableHead>卡尾号</TableHead>
                   <TableHead>消费分类</TableHead>
                   <TableHead className="text-right">
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="xs"
                       onClick={() => toggleSort("amount")}
-                      className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
+                      className="-mr-2 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
                     >
                       金额
                       <ArrowUpDown className="size-3.5" />
-                    </button>
+                    </Button>
                   </TableHead>
                   <TableHead className="text-right">操作</TableHead>
                 </TableRow>
@@ -650,8 +733,17 @@ export function TransactionsTab({
                   ))
                 ) : items.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                      暂无符合条件的消费记录
+                    <TableCell colSpan={7} className="p-4">
+                      <Empty className="border-0 py-6">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <ReceiptText />
+                          </EmptyMedia>
+                          <EmptyTitle className="text-base">
+                            暂无符合条件的消费记录
+                          </EmptyTitle>
+                        </EmptyHeader>
+                      </Empty>
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -672,7 +764,7 @@ export function TransactionsTab({
                         </div>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">
+                        <Badge variant="outline" size="md">
                           {tx.channel || "直接消费"}
                         </Badge>
                       </TableCell>
@@ -686,7 +778,7 @@ export function TransactionsTab({
                             handleQuickCategoryChange(tx.id, val)
                           }
                         >
-                          <SelectTrigger size="sm" className="h-7 w-[112px] text-xs">
+                          <SelectTrigger size="xs" className="w-[112px] rounded-full text-xs">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -712,24 +804,34 @@ export function TransactionsTab({
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="inline-flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-8"
-                            onClick={() => openEditDialog(tx)}
-                            title="编辑商户与备注"
-                          >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-8 text-muted-foreground hover:text-destructive"
-                            onClick={() => handleDelete(tx.id)}
-                            title="删除记录"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="rounded-full"
+                                onClick={() => openEditDialog(tx)}
+                                aria-label="编辑商户与备注"
+                              >
+                                <Pencil className="size-3.5" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>编辑商户与备注</TooltipContent>
+                          </Tooltip>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="rounded-full text-muted-foreground hover:text-destructive"
+                                onClick={() => setDeletingTx(tx)}
+                                aria-label="删除记录"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>删除记录</TooltipContent>
+                          </Tooltip>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -741,36 +843,76 @@ export function TransactionsTab({
 
           {/* Pagination */}
           {total > pageSize && (
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="shrink-0 tabular-nums">
                 第 {page} / {totalPages} 页
               </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft className="size-4" />
-                  上一页
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  下一页
-                  <ChevronRight className="size-4" />
-                </Button>
-              </div>
+              <Pagination className="mx-0 w-auto">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
+                      href="#"
+                      aria-disabled={page <= 1}
+                      tabIndex={page <= 1 ? -1 : undefined}
+                      className={
+                        page <= 1 ? "pointer-events-none opacity-50" : undefined
+                      }
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (page > 1) setPage((p) => p - 1);
+                      }}
+                    />
+                  </PaginationItem>
+                  {getPageNumbers(page, totalPages).map((item, idx) =>
+                    item === "ellipsis" ? (
+                      <PaginationItem
+                        key={`ellipsis-${idx}`}
+                        className="hidden sm:list-item"
+                      >
+                        <PaginationEllipsis />
+                      </PaginationItem>
+                    ) : (
+                      <PaginationItem
+                        key={item}
+                        className="hidden sm:list-item"
+                      >
+                        <PaginationLink
+                          href="#"
+                          size="icon-sm"
+                          isActive={item === page}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setPage(item);
+                          }}
+                        >
+                          {item}
+                        </PaginationLink>
+                      </PaginationItem>
+                    )
+                  )}
+                  <PaginationItem>
+                    <PaginationNext
+                      href="#"
+                      aria-disabled={page >= totalPages}
+                      tabIndex={page >= totalPages ? -1 : undefined}
+                      className={
+                        page >= totalPages
+                          ? "pointer-events-none opacity-50"
+                          : undefined
+                      }
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (page < totalPages) setPage((p) => p + 1);
+                      }}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
             </div>
           )}
         </CardContent>
       </Card>
+      </Collapsible>
 
       {/* Edit Dialog */}
       <Dialog
@@ -833,11 +975,57 @@ export function TransactionsTab({
               onClick={handleSaveEdit}
               disabled={saving}
             >
-              {saving ? "保存中..." : "保存修改"}
+              {saving ? (
+                <>
+                  <Spinner className="size-3.5" />
+                  保存中...
+                </>
+              ) : (
+                "保存修改"
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirm AlertDialog */}
+      <AlertDialog
+        open={Boolean(deletingTx)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeletingTx(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认删除这条消费记录？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deletingTx
+                ? `即将删除「${deletingTx.merchant}」（¥${deletingTx.amount.toFixed(2)}，${deletingTx.trans_date}），删除后无法恢复。`
+                : "删除后无法恢复。"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDelete();
+              }}
+            >
+              {deleting ? (
+                <>
+                  <Spinner className="size-3.5" />
+                  删除中...
+                </>
+              ) : (
+                "确认删除"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
