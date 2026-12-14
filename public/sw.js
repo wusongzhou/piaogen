@@ -1,4 +1,4 @@
-const CACHE_NAME = "piaogen-pwa-v2";
+const CACHE_NAME = "piaogen-pwa-v3";
 const OFFLINE_URL = "/offline";
 const PRECACHE_URLS = [
   OFFLINE_URL,
@@ -10,7 +10,6 @@ const PRECACHE_URLS = [
 
 const STATIC_PUBLIC_PATHS = new Set([
   "/icon.svg",
-  "/apple-icon.png",
   "/favicon.ico",
   "/pack-cover.jpg",
   "/manifest.webmanifest",
@@ -135,7 +134,6 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/_next/webpack-hmr") ||
-    url.pathname.startsWith("/.well-known/") ||
     url.pathname === "/sw.js"
   ) {
     return;

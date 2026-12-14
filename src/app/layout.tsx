@@ -27,11 +27,6 @@ export const metadata: Metadata = {
   applicationName: "票根",
   title: "票根",
   description: "个人信用卡账单统计与分析",
-  appleWebApp: {
-    capable: true,
-    title: "票根",
-    statusBarStyle: "default",
-  },
   formatDetection: {
     telephone: false,
   },

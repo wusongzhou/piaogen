@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="piaogen_bg">#FAF9F5</color>
+    <color name="colorPrimary">#141413</color>
+    <color name="colorPrimaryDark">#FAF9F5</color>
+    <color name="colorAccent">#D97757</color>
+</resources>

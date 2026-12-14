@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Download, Share, WifiOff, X } from "lucide-react";
+import { Download, WifiOff, X } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { EASE_EDITORIAL } from "@/components/motion-primitives";
 import { Button } from "@/components/ui/button";
@@ -121,15 +121,24 @@ function subscribeNoop() {
   return () => {};
 }
 
-function getIosSafariSnapshot() {
-  const ua = navigator.userAgent;
-  const isIos = /iPad|iPhone|iPod/.test(ua);
-  const isThirdPartyIosBrowser = /CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
-  return isIos && !isThirdPartyIosBrowser && /Safari/.test(ua);
+function isMobileOrCapacitor(): boolean {
+  const win = window as Window & {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  };
+  return (
+    win.Capacitor?.isNativePlatform?.() === true ||
+    /PiaogenApp|Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(
+      navigator.userAgent
+    )
+  );
 }
 
-function getIosSafariServerSnapshot() {
-  return false;
+function getMobileOrAppSnapshot() {
+  return isMobileOrCapacitor();
+}
+
+function getMobileOrAppServerSnapshot() {
+  return true;
 }
 
 /**
@@ -151,10 +160,10 @@ export function PwaManager() {
     getStandaloneSnapshot,
     getStandaloneServerSnapshot
   );
-  const isIosSafari = useSyncExternalStore(
+  const isMobileOrApp = useSyncExternalStore(
     subscribeNoop,
-    getIosSafariSnapshot,
-    getIosSafariServerSnapshot
+    getMobileOrAppSnapshot,
+    getMobileOrAppServerSnapshot
   );
   const deferredPrompt = useSyncExternalStore(
     subscribePrompt,
@@ -168,6 +177,20 @@ export function PwaManager() {
   );
 
   useEffect(() => {
+    if (isMobileOrCapacitor()) {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => {
+            for (const reg of regs) {
+              reg.unregister().catch(() => {});
+            }
+          })
+          .catch(() => {});
+      }
+      return;
+    }
+
     let registration: ServiceWorkerRegistration | undefined;
 
     if ("serviceWorker" in navigator) {
@@ -224,11 +247,12 @@ export function PwaManager() {
 
   const showOfflineBanner = !isOnline && pathname !== "/offline";
   const showInstallPrompt =
+    !isMobileOrApp &&
     !isStandalone &&
     !dismissed &&
     pathname !== "/login" &&
     pathname !== "/offline" &&
-    (deferredPrompt !== null || isIosSafari);
+    deferredPrompt !== null;
 
   return (
     <>
@@ -261,7 +285,7 @@ export function PwaManager() {
             animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
             transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
-            className="fixed inset-x-4 bottom-20 z-40 sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[360px]"
+            className="fixed right-5 bottom-5 z-40 w-[360px] max-w-[calc(100vw-2.5rem)]"
           >
             <div className="flex items-center gap-3 rounded-2xl border border-border bg-card/95 p-3.5 shadow-lg backdrop-blur-md">
               <BrandMark className="size-8 shrink-0" />
@@ -269,30 +293,20 @@ export function PwaManager() {
                 <p className="text-sm font-medium text-foreground">
                   安装「票根」
                 </p>
-                {deferredPrompt ? (
-                  <p className="truncate text-xs text-muted-foreground">
-                    添加到桌面，像原生应用一样打开
-                  </p>
-                ) : (
-                  <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <span>轻点</span>
-                    <Share className="inline size-3.5 shrink-0 text-foreground" />
-                    <span>选择「添加到主屏幕」</span>
-                  </p>
-                )}
+                <p className="truncate text-xs text-muted-foreground">
+                  添加到桌面，像原生应用一样打开
+                </p>
               </div>
-              {deferredPrompt && (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleInstallClick}
-                  disabled={installing}
-                  className="h-8 shrink-0 rounded-full px-3.5 text-xs"
-                >
-                  <Download className="size-3.5" />
-                  安装
-                </Button>
-              )}
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleInstallClick}
+                disabled={installing}
+                className="h-8 shrink-0 rounded-full px-3.5 text-xs"
+              >
+                <Download className="size-3.5" />
+                安装
+              </Button>
               <Button
                 type="button"
                 variant="ghost"

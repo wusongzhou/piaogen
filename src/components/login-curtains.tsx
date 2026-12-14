@@ -7,7 +7,7 @@ import { BrandMark } from "@/components/brand-mark";
 /**
  * Persistent route-level curtain coordinating:
  * 1) login -> dashboard ink-panel handoff inside RootLayout
- * 2) standalone PWA cold-launch warm paper reveal from the native splash screen
+ * 2) Capacitor Android app & Desktop PWA cold-launch warm paper reveal from the splash screen
  */
 
 const PANEL_COLOR = "#141413";
@@ -59,14 +59,18 @@ function markSessionEntered(): void {
   }
 }
 
-function isStandaloneMode(): boolean {
+function isAppShellMode(): boolean {
   if (typeof window === "undefined") return false;
-  const nav = window.navigator as Navigator & { standalone?: boolean };
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    nav.standalone === true ||
-    document.referrer.startsWith("android-app://")
-  );
+  const win = window as Window & {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  };
+  const isCapacitor =
+    win.Capacitor?.isNativePlatform?.() === true ||
+    navigator.userAgent.includes("PiaogenApp");
+  const isDesktopPwa =
+    !/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent) &&
+    window.matchMedia("(display-mode: standalone)").matches;
+  return isCapacitor || isDesktopPwa;
 }
 
 function subscribeCurtain(callback: () => void): () => void {
@@ -136,7 +140,7 @@ function notifyDashboardMounted(): void {
 function triggerPwaLaunchReveal(): void {
   if (typeof window === "undefined") return;
   if (state.phase !== "idle") return;
-  if (!isStandaloneMode()) return;
+  if (!isAppShellMode()) return;
   try {
     if (window.sessionStorage.getItem(SESSION_ENTERED_KEY) === "1") {
       return;
