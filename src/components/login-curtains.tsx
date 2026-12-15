@@ -2,29 +2,19 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { BrandMark } from "@/components/brand-mark";
 
 /**
- * Persistent route-level curtain coordinating:
- * 1) login -> dashboard ink-panel handoff inside RootLayout
- * 2) Capacitor Android app & Desktop PWA cold-launch warm paper reveal from the splash screen
+ * Persistent route-level ink curtain coordinating the login -> dashboard
+ * transition inside RootLayout so loading.tsx never flashes between routes.
  */
 
 const PANEL_COLOR = "#141413";
 const PANEL_EASE = [0.76, 0, 0.24, 1] as const;
 export const EXIT_PANEL_DURATION = 0.45;
 export const REVEAL_PANEL_DURATION = 0.58;
-const PWA_REVEAL_DURATION = 0.52;
-const PWA_REVEAL_DELAY = 0.08;
 const HOLDING_FALLBACK_MS = 2500;
-const SESSION_ENTERED_KEY = "piaogen:pwa-entered";
 
-type CurtainPhase =
-  | "idle"
-  | "covering"
-  | "holding"
-  | "revealing"
-  | "pwa-revealing";
+type CurtainPhase = "idle" | "covering" | "holding" | "revealing";
 
 interface CurtainState {
   runId: number;
@@ -50,29 +40,6 @@ function clearFallbackTimer(): void {
   }
 }
 
-function markSessionEntered(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(SESSION_ENTERED_KEY, "1");
-  } catch {
-    // Ignore private-browsing storage restrictions.
-  }
-}
-
-function isAppShellMode(): boolean {
-  if (typeof window === "undefined") return false;
-  const win = window as Window & {
-    Capacitor?: { isNativePlatform?: () => boolean };
-  };
-  const isCapacitor =
-    win.Capacitor?.isNativePlatform?.() === true ||
-    navigator.userAgent.includes("PiaogenApp");
-  const isDesktopPwa =
-    !/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent) &&
-    window.matchMedia("(display-mode: standalone)").matches;
-  return isCapacitor || isDesktopPwa;
-}
-
 function subscribeCurtain(callback: () => void): () => void {
   listeners.add(callback);
   return () => {
@@ -91,7 +58,6 @@ function getCurtainServerSnapshot(): CurtainState {
 /** Start covering the screen from bottom to top, then invoke `onCovered`. */
 export function startLoginCurtain(onCovered: () => void): void {
   clearFallbackTimer();
-  markSessionEntered();
   dashboardReady = false;
   onCoveredCallback = onCovered;
   state = { runId: state.runId + 1, phase: "covering" };
@@ -137,29 +103,8 @@ function notifyDashboardMounted(): void {
   }
 }
 
-function triggerPwaLaunchReveal(): void {
-  if (typeof window === "undefined") return;
-  if (state.phase !== "idle") return;
-  if (!isAppShellMode()) return;
-  try {
-    if (window.sessionStorage.getItem(SESSION_ENTERED_KEY) === "1") {
-      return;
-    }
-  } catch {
-    // Ignore storage read failures and still proceed once in memory.
-  }
-  markSessionEntered();
-  state = { runId: state.runId + 1, phase: "pwa-revealing" };
-  emitChange();
-}
-
 function finishRevealing(runId: number): void {
-  if (
-    state.runId !== runId ||
-    (state.phase !== "revealing" && state.phase !== "pwa-revealing")
-  ) {
-    return;
-  }
+  if (state.runId !== runId || state.phase !== "revealing") return;
   clearFallbackTimer();
   dashboardReady = false;
   state = { runId, phase: "idle" };
@@ -176,36 +121,6 @@ export function RouteCurtainHost() {
   );
 
   if (reduced || curtain.phase === "idle") return null;
-
-  if (curtain.phase === "pwa-revealing") {
-    return (
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[100] overflow-hidden"
-      >
-        <motion.div
-          key={`pwa-${curtain.runId}`}
-          className="absolute inset-0 flex flex-col items-center justify-center bg-background will-change-transform"
-          initial={{ y: "0%" }}
-          animate={{ y: "-100%" }}
-          transition={{
-            duration: PWA_REVEAL_DURATION,
-            delay: PWA_REVEAL_DELAY,
-            ease: PANEL_EASE,
-          }}
-          onAnimationComplete={() => finishRevealing(curtain.runId)}
-        >
-          <div className="flex flex-col items-center gap-3">
-            <BrandMark className="size-12 drop-shadow-[0_6px_14px_rgba(20,20,19,0.14)]" />
-            <span className="font-serif text-2xl font-medium tracking-tight text-foreground">
-              票根
-            </span>
-          </div>
-          <span className="absolute inset-x-0 bottom-0 h-[2px] bg-brand" />
-        </motion.div>
-      </div>
-    );
-  }
 
   const isRevealing = curtain.phase === "revealing";
 
@@ -249,7 +164,6 @@ export function RouteCurtainReveal() {
     raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
         notifyDashboardMounted();
-        triggerPwaLaunchReveal();
       });
     });
     return () => {
