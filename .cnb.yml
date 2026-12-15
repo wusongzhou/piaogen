@@ -167,7 +167,7 @@
 
             sed -i 's/\r$//' mobile/android/gradlew
             chmod +x mobile/android/gradlew
-            (cd mobile/android && ./gradlew assembleRelease --no-daemon)
+            (cd mobile/android && ./gradlew --init-script ci-mirrors.gradle assembleRelease --no-daemon)
             cp mobile/android/app/build/outputs/apk/release/app-release.apk "piaogen-${CNB_BRANCH}.apk"
 
         - name: create release

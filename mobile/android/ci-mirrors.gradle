@@ -1,0 +1,45 @@
+import org.gradle.api.Action
+import org.gradle.api.artifacts.repositories.ArtifactRepository
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+Action<ArtifactRepository> rewriteRepository = new Action<ArtifactRepository>() {
+    @Override
+    void execute(ArtifactRepository repo) {
+        if (!(repo instanceof MavenArtifactRepository)) {
+            return
+        }
+        MavenArtifactRepository mavenRepo = (MavenArtifactRepository) repo
+        String url = mavenRepo.getUrl()?.toString()
+        if (url == null) {
+            return
+        }
+        String mirrored = null
+        if (url.startsWith("https://repo.maven.apache.org/maven2")
+            || url.startsWith("http://repo.maven.apache.org/maven2")
+            || url.startsWith("https://repo1.maven.org/maven2")
+            || url.startsWith("http://repo1.maven.org/maven2")
+            || url.startsWith("https://jcenter.bintray.com")
+            || url.startsWith("http://jcenter.bintray.com")) {
+            mirrored = "https://maven.aliyun.com/repository/public"
+        } else if (url.startsWith("https://dl.google.com/dl/android/maven2")
+            || url.startsWith("http://dl.google.com/dl/android/maven2")) {
+            mirrored = "https://maven.aliyun.com/repository/google"
+        } else if (url.startsWith("https://plugins.gradle.org/m2")
+            || url.startsWith("http://plugins.gradle.org/m2")) {
+            mirrored = "https://maven.aliyun.com/repository/gradle-plugin"
+        }
+        if (mirrored != null) {
+            mavenRepo.setUrl(URI.create(mirrored))
+        }
+    }
+}
+
+beforeSettings { settings ->
+    settings.pluginManagement.repositories.all(rewriteRepository)
+    settings.dependencyResolutionManagement.repositories.all(rewriteRepository)
+}
+
+allprojects { project ->
+    project.buildscript.repositories.all(rewriteRepository)
+    project.repositories.all(rewriteRepository)
+}
