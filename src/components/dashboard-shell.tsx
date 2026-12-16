@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
+  Trash2,
   AlertTriangle,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import { RouteCurtainReveal } from "@/components/login-curtains";
 import { EASE_EDITORIAL, SPRING_PILL } from "@/components/motion-primitives";
 import { OverviewTab } from "@/components/overview-tab";
 import { useIsAppShell } from "@/lib/app-mode";
+import { useBillChat } from "@/lib/use-bill-chat";
 import { cn } from "@/lib/utils";
 import type {
   DashboardStats,
@@ -66,6 +68,30 @@ const TransactionsTab = dynamic(
 const SettingsTab = dynamic(
   () => import("@/components/settings-tab").then((m) => m.SettingsTab),
   { loading: () => <TabSkeleton /> }
+);
+
+function AiTabSkeleton() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-between">
+      <div className="space-y-3 p-4 sm:p-6">
+        <div className="flex items-center gap-2.5 pb-2">
+          <Skeleton className="size-8 rounded-full" />
+          <Skeleton className="h-6 w-28" />
+        </div>
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-12 w-full rounded-2xl" />
+        ))}
+      </div>
+      <div className="border-t border-border/80 px-3 py-2.5 sm:px-4 sm:py-3">
+        <Skeleton className="h-10 w-full rounded-full" />
+      </div>
+    </div>
+  );
+}
+
+const AiChatPanel = dynamic(
+  () => import("@/components/ai-chat-panel").then((m) => m.AiChatPanel),
+  { ssr: false, loading: () => <AiTabSkeleton /> }
 );
 
 const AiChatSheet = dynamic(
@@ -211,7 +237,9 @@ export function DashboardShell({
         }
         if (!hadOpenOverlay) {
           const nextTab =
-            st.piaogenTab === "transactions" || st.piaogenTab === "settings"
+            st.piaogenTab === "transactions" ||
+            st.piaogenTab === "settings" ||
+            st.piaogenTab === "ai"
               ? st.piaogenTab
               : "overview";
           if (nextTab !== activeTabRef.current) {
@@ -233,6 +261,8 @@ export function DashboardShell({
   const handleDataMutated = useCallback(() => {
     setRefreshSignal((s) => s + 1);
   }, []);
+
+  const chat = useBillChat({ onChatCompleted: handleDataMutated });
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -337,21 +367,34 @@ export function DashboardShell({
       !env.qqAuthCodeConfigured ||
       !env.codebuddyKeyConfigured);
 
+  const isAiTab = activeTab === "ai";
+
   const mobileTitle =
     activeTab === "transactions"
       ? "消费明细"
-      : activeTab === "settings"
-        ? "设置"
-        : "票根";
+      : activeTab === "ai"
+        ? "AI 助手"
+        : activeTab === "settings"
+          ? "设置"
+          : "票根";
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div
+      className={cn(
+        "flex min-h-screen flex-col bg-background",
+        isAiTab && "max-sm:h-[100dvh] max-sm:min-h-0 max-sm:overflow-hidden"
+      )}
+    >
       <RouteCurtainReveal />
       {/* Header: borderless until the page scrolls, like anthropic.com */}
       <header
         className={cn(
-          "sticky top-0 z-30 bg-background/85 pt-safe backdrop-blur-md transition-[border-color] duration-300 select-none",
-          scrolled ? "border-b border-border/80" : "border-b border-transparent"
+          "sticky top-0 z-30 shrink-0 bg-background/85 pt-safe backdrop-blur-md transition-[border-color] duration-300 select-none",
+          scrolled
+            ? "border-b border-border/80"
+            : isAiTab
+              ? "border-b border-border/80 sm:border-transparent"
+              : "border-b border-transparent"
         )}
       >
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:gap-4 sm:px-6">
@@ -373,6 +416,7 @@ export function DashboardShell({
             aria-label="回到顶部"
           >
             {activeTab === "overview" && <BrandMark className="size-6 shrink-0" />}
+            {isAiTab && <Sparkles className="size-4 shrink-0 text-brand-deep" />}
             <span className="truncate font-serif text-[19px] font-medium tracking-tight text-foreground">
               {mobileTitle}
             </span>
@@ -411,6 +455,18 @@ export function DashboardShell({
           </LayoutGroup>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {isAiTab && chat.messages.length > 0 && !chat.loading && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={chat.clearChat}
+                className="gap-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground sm:hidden"
+              >
+                <Trash2 className="size-3.5" />
+                清空
+              </Button>
+            )}
             {activeTab === "overview" && (
               <Button
                 type="button"
@@ -499,7 +555,14 @@ export function DashboardShell({
         )}
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24">
+      <main
+        className={cn(
+          "mx-auto w-full max-w-6xl flex-1",
+          isAiTab
+            ? "flex min-h-0 flex-col overflow-hidden p-0 sm:block sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24"
+            : "space-y-5 px-4 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24"
+        )}
+      >
         <AnimatePresence initial={false}>
           {missingEnvConfig && (
             <motion.div
@@ -508,6 +571,7 @@ export function DashboardShell({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
+              className={isAiTab ? "hidden sm:block" : undefined}
             >
               <Alert className="border-[#E3C9BA] bg-[#FAF1EB] text-[#3D2419]">
                 <AlertTriangle className="size-4 text-brand-deep" />
@@ -546,6 +610,7 @@ export function DashboardShell({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
+              className={isAiTab ? "hidden sm:block" : undefined}
             >
               <Alert className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[#E3C9BA] bg-[#FAF1EB] px-4 py-3 text-[#3D2419]">
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -594,6 +659,11 @@ export function DashboardShell({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+            className={
+              isAiTab
+                ? "flex min-h-0 flex-1 flex-col sm:mx-auto sm:h-[calc(100dvh-11rem)] sm:max-w-3xl sm:overflow-hidden sm:rounded-2xl sm:border sm:border-border sm:bg-card"
+                : undefined
+            }
           >
             {activeTab === "overview" && (
               <OverviewTab
@@ -610,6 +680,14 @@ export function DashboardShell({
               <TransactionsTab
                 refreshSignal={refreshSignal}
                 onDataMutated={handleDataMutated}
+              />
+            )}
+
+            {isAiTab && (
+              <AiChatPanel
+                chat={chat}
+                codebuddyReady={Boolean(env?.codebuddyKeyConfigured)}
+                variant="page"
               />
             )}
 
@@ -643,23 +721,19 @@ export function DashboardShell({
       <LayoutGroup id="mobile-nav">
         <nav
           aria-label="移动端主导航"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-background/95 pb-safe backdrop-blur-md select-none sm:hidden"
+          className={cn(
+            "z-40 border-t border-border/80 bg-background/95 pb-safe backdrop-blur-md select-none sm:hidden",
+            isAiTab ? "static shrink-0" : "fixed inset-x-0 bottom-0"
+          )}
         >
           <div className="grid grid-cols-4">
             {MOBILE_NAV_ITEMS.map(({ key, shortLabel, Icon }) => {
-              const active =
-                key === "ai" ? chatOpen : !chatOpen && activeTab === key;
+              const active = activeTab === key;
               return (
                 <button
                   key={key}
                   type="button"
-                  onClick={() => {
-                    if (key === "ai") {
-                      openChatSheet();
-                    } else {
-                      handleTabChange(key);
-                    }
-                  }}
+                  onClick={() => handleTabChange(key)}
                   className={cn(
                     "relative flex min-h-[54px] cursor-pointer flex-col items-center justify-center gap-1 py-1.5 text-[11px] transition-transform duration-150 active:scale-95 focus:outline-none focus-visible:bg-secondary/50",
                     active
@@ -695,7 +769,7 @@ export function DashboardShell({
           open={chatOpen}
           onOpenChange={handleChatOpenChange}
           codebuddyReady={Boolean(env?.codebuddyKeyConfigured)}
-          onChatCompleted={handleDataMutated}
+          chat={chat}
         />
       )}
 
