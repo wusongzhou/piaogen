@@ -59,11 +59,11 @@ export function OverviewCharts({ stats }: { stats: DashboardStats | null }) {
   );
 
   return (
-    <div className="grid gap-x-16 gap-y-10 lg:grid-cols-12 lg:gap-y-14">
+    <div className="grid gap-x-16 gap-y-6 lg:grid-cols-12 lg:gap-y-14">
       <Reveal className="lg:col-span-7">
-        <section className="border-t border-border pt-6 sm:pt-8">
-          <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
-            <h3 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+        <section className="border-t border-border pt-5 sm:pt-8">
+          <div className="mb-3.5 flex items-end justify-between gap-4 sm:mb-7">
+            <h3 className="font-serif text-lg font-medium tracking-tight text-foreground sm:text-2xl">
               每日消费走势
             </h3>
           </div>
@@ -138,9 +138,9 @@ export function OverviewCharts({ stats }: { stats: DashboardStats | null }) {
       </Reveal>
 
       <Reveal className="lg:col-span-5">
-        <section className="border-t border-border pt-6 sm:pt-8">
-          <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
-            <h3 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+        <section className="border-t border-border pt-5 sm:pt-8">
+          <div className="mb-3.5 flex items-end justify-between gap-4 sm:mb-7">
+            <h3 className="font-serif text-lg font-medium tracking-tight text-foreground sm:text-2xl">
               消费类目分布
             </h3>
           </div>

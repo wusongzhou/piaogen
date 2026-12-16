@@ -3,11 +3,13 @@
 import type { ReactNode } from "react";
 import { motion } from "motion/react";
 import { EASE_EDITORIAL } from "@/components/motion-primitives";
+import { cn } from "@/lib/utils";
 
 interface PageHeaderProps {
   eyebrow: string;
   title: ReactNode;
   description?: ReactNode;
+  className?: string;
   children?: ReactNode;
 }
 
@@ -16,6 +18,7 @@ export function PageHeader({
   eyebrow,
   title,
   description,
+  className,
   children,
 }: PageHeaderProps) {
   return (
@@ -23,7 +26,10 @@ export function PageHeader({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, ease: EASE_EDITORIAL }}
-      className="flex flex-col gap-4 pb-2 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:pb-4"
+      className={cn(
+        "flex flex-col gap-4 pb-2 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:pb-4",
+        className
+      )}
     >
       <div className="max-w-3xl">
         <p className="text-sm text-muted-foreground">{eyebrow}</p>

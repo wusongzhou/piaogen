@@ -208,7 +208,7 @@ export function AiChatSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-[100dvh] w-full flex-col gap-0 overflow-hidden border-l border-border bg-background p-0 sm:max-w-xl">
-        <SheetHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b border-border/80 bg-card/60 py-4 pl-4 pr-12 backdrop-blur-sm sm:pl-6">
+        <SheetHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b border-border/80 bg-card/60 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 pl-4 pr-12 backdrop-blur-sm sm:pt-4 sm:pb-4 sm:pl-6">
           <div className="min-w-0">
             <SheetTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
               <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
@@ -293,7 +293,7 @@ export function AiChatSheet({
                     </div>
                   )}
                   <div
-                    className={`min-w-0 ${m.role === "user" ? "max-w-[85%]" : "max-w-[92%] space-y-1.5"}`}
+                    className={`min-w-0 ${m.role === "user" ? "max-w-[85%]" : "max-w-[94%] space-y-1.5 sm:max-w-[92%]"}`}
                   >
                     <div
                       className={`break-words [overflow-wrap:anywhere] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
@@ -355,7 +355,7 @@ export function AiChatSheet({
                     )}
                   </div>
                   {m.role === "user" && (
-                    <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/80">
+                    <div className="mt-0.5 hidden size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/80 sm:flex">
                       <User className="size-4" />
                     </div>
                   )}
@@ -365,7 +365,7 @@ export function AiChatSheet({
           )}
         </div>
 
-        <div className="shrink-0 border-t border-border/80 bg-card/60 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="shrink-0 border-t border-border/80 bg-card/60 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
           <AnimatePresence>
             {activeTool && (
               <motion.div
@@ -396,8 +396,9 @@ export function AiChatSheet({
             <Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              enterKeyHint="send"
               placeholder="输入想问的账单问题..."
-              className="h-10 rounded-xl bg-card"
+              className="h-10 rounded-xl bg-card text-base sm:text-sm"
               disabled={loading}
             />
             <Button

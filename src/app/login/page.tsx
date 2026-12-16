@@ -29,9 +29,11 @@ import {
 } from "@/components/card-pack";
 import { startLoginCurtain } from "@/components/login-curtains";
 import { EASE_EDITORIAL } from "@/components/motion-primitives";
+import { useIsAppShell } from "@/lib/app-mode";
 
 export default function LoginPage() {
   const router = useRouter();
+  const isAppShell = useIsAppShell();
   const reduced = useReducedMotion() ?? false;
   const [packStage, setPackStage] = useState<PackStage>("sealed");
   const stage: PackStage = reduced && packStage === "sealed" ? "drawn" : packStage;
@@ -130,8 +132,8 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-[100dvh] flex-col items-center justify-between overflow-x-clip bg-background bg-[radial-gradient(circle_at_50%_0%,rgba(217,119,87,0.09),transparent_55%)] p-4">
-      <div aria-hidden="true" className="hidden h-6 sm:block" />
+    <main className="relative flex min-h-[100dvh] flex-col items-center justify-between overflow-x-clip bg-background bg-[radial-gradient(circle_at_50%_0%,rgba(217,119,87,0.09),transparent_55%)] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+      {!isAppShell && <div aria-hidden="true" className="hidden h-6 sm:block" />}
       <div className="flex w-full flex-1 flex-col items-center justify-center">
         <CardPackShell stage={stage} onOpen={handleOpenPack}>
         <KeyCardFrame
@@ -154,11 +156,13 @@ export default function LoginPage() {
                   <Input
                     id="password"
                     type="password"
+                    autoComplete="current-password"
+                    enterKeyHint="go"
                     aria-label="访问密钥"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="输入 Key..."
-                    className="h-10 rounded-xl border-[#C99B6B]/45 bg-[#FAF7F0]/90 pl-9 font-mono text-sm placeholder:font-sans placeholder:text-[#9A8B7A] focus-visible:border-[#D97757] focus-visible:ring-[#D97757]/25"
+                    className="h-10 rounded-xl border-[#C99B6B]/45 bg-[#FAF7F0]/90 pl-9 font-mono text-base placeholder:font-sans placeholder:text-[#9A8B7A] focus-visible:border-[#D97757] focus-visible:ring-[#D97757]/25 sm:text-sm"
                     required
                   />
                 </div>
@@ -238,13 +242,14 @@ export default function LoginPage() {
                         id="totp-code"
                         type="text"
                         inputMode="text"
+                        enterKeyHint="go"
                         autoComplete="one-time-code"
                         value={code}
                         onChange={(e) =>
                           setCode(e.target.value.toUpperCase().slice(0, 12))
                         }
                         placeholder="XXXX-XXXX"
-                        className="h-10 rounded-xl border-[#C99B6B]/45 bg-[#FAF7F0]/90 pl-9 font-mono uppercase tracking-widest"
+                        className="h-10 rounded-xl border-[#C99B6B]/45 bg-[#FAF7F0]/90 pl-9 font-mono text-base uppercase tracking-widest sm:text-sm"
                         required
                         autoFocus
                       />
@@ -253,6 +258,7 @@ export default function LoginPage() {
                     <InputOTP
                       id="totp-code"
                       maxLength={6}
+                      inputMode="numeric"
                       pattern={REGEXP_ONLY_DIGITS}
                       autoComplete="one-time-code"
                       value={code}
@@ -366,9 +372,11 @@ export default function LoginPage() {
       </div>
       </div>
 
-      <footer className="mt-6 w-full pb-2">
-        <BeianLinks className="justify-center" />
-      </footer>
+      {!isAppShell && (
+        <footer className="mt-6 hidden w-full pb-2 sm:block">
+          <BeianLinks className="justify-center" />
+        </footer>
+      )}
     </main>
   );
 }

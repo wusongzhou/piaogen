@@ -6,10 +6,12 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Cpu,
   KeyRound,
+  LogOut,
   Mail,
   Play,
   RefreshCw,
@@ -21,6 +23,16 @@ import {
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -85,6 +97,7 @@ interface SettingsTabProps {
   refreshSignal: number;
   autoTriggerKey: number;
   onDataMutated: () => void;
+  onLogout?: () => void;
 }
 
 interface LogLine {
@@ -133,14 +146,17 @@ function Section({
 }) {
   return (
     <Reveal>
-      <section id={id} className="border-t border-border pt-7 sm:pt-10">
-        <div className="mb-5 flex flex-col gap-3 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
+      <section
+        id={id}
+        className="scroll-mt-16 border-t border-border pt-5 sm:scroll-mt-20 sm:pt-10"
+      >
+        <div className="mb-3.5 flex flex-col gap-3 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h3 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+            <h3 className="font-serif text-lg font-medium tracking-tight text-foreground sm:text-2xl">
               {title}
             </h3>
             {description && (
-              <p className="mt-1.5 text-sm text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground sm:mt-1.5 sm:text-sm">
                 {description}
               </p>
             )}
@@ -158,6 +174,7 @@ export function SettingsTab({
   refreshSignal,
   autoTriggerKey,
   onDataMutated,
+  onLogout,
 }: SettingsTabProps) {
   // Sync state
   const [days, setDays] = useState("30");
@@ -216,6 +233,11 @@ export function SettingsTab({
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [totpBusy, setTotpBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [mobileLogsOpen, setMobileLogsOpen] = useState(false);
+  const [showAllSyncedEmails, setShowAllSyncedEmails] = useState(false);
+  const [showAllSyncRuns, setShowAllSyncRuns] = useState(false);
+  const [showAllAiLogs, setShowAllAiLogs] = useState(false);
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
 
   const loadAllState = useCallback(async () => {
     try {
@@ -655,9 +677,46 @@ export function SettingsTab({
     )
   ).sort((a, b) => a - b);
 
+  const showMobileLogsBody = syncing || logs.length > 0 || mobileLogsOpen;
+  const mobileSyncedEmails = syncedEmails.slice(
+    0,
+    showAllSyncedEmails ? 10 : 3
+  );
+  const mobileSyncRuns = syncRuns.slice(0, showAllSyncRuns ? 10 : 3);
+  const mobileAiLogs = (aiUsage?.recentLogs ?? []).slice(
+    0,
+    showAllAiLogs ? 10 : 3
+  );
+
+  function scrollToSection(sectionId: string) {
+    document
+      .getElementById(sectionId)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   return (
-    <div className="space-y-10 sm:space-y-16">
+    <div className="space-y-6 sm:space-y-16">
+      {/* Mobile Quick Anchor Bar */}
+      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:hidden">
+        {[
+          { id: "sync-section", label: "账单同步" },
+          { id: "ai-usage-section", label: "AI 模型" },
+          { id: "rules-section", label: "定时与邮件" },
+          { id: "security-section", label: "两步验证" },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => scrollToSection(item.id)}
+            className="shrink-0 cursor-pointer rounded-full border border-border/80 bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors active:scale-95 hover:text-foreground"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
       <PageHeader
+        className="hidden sm:flex"
         eyebrow="设置"
         title="同步、模型与规则"
       />
@@ -825,26 +884,44 @@ export function SettingsTab({
 
           {/* Live SSE Log Console */}
           <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
-                <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-foreground/80">
-                  <Terminal className="size-3.5" />
-                </span>
-                <span>
-                  实时同步日志
-                  <span className="hidden text-muted-foreground sm:inline">
-                    （Agent SDK + MCP 工具流）
+            <CardHeader className={showMobileLogsBody ? "pb-3" : "pb-0 md:pb-3"}>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
+                  <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-foreground/80">
+                    <Terminal className="size-3.5" />
                   </span>
-                </span>
-                {syncing && (
-                  <span className="relative ml-0.5 flex size-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
-                    <span className="relative inline-flex size-2 rounded-full bg-brand" />
+                  <span>
+                    实时同步日志
+                    <span className="hidden text-muted-foreground sm:inline">
+                      （Agent SDK + MCP 工具流）
+                    </span>
                   </span>
+                  {syncing && (
+                    <span className="relative ml-0.5 flex size-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
+                      <span className="relative inline-flex size-2 rounded-full bg-brand" />
+                    </span>
+                  )}
+                </CardTitle>
+                {!syncing && logs.length === 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setMobileLogsOpen((v) => !v)}
+                    className="rounded-full text-muted-foreground md:hidden"
+                  >
+                    {mobileLogsOpen ? "收起" : "展开"}
+                    <ChevronDown
+                      className={`size-3.5 transition-transform duration-150 ${
+                        mobileLogsOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </Button>
                 )}
-              </CardTitle>
+              </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className={showMobileLogsBody ? "block" : "hidden md:block"}>
               <ScrollArea className="h-[220px] rounded-xl border border-[#2D2C29] bg-[#191918] p-3.5 font-mono text-xs text-[#ECEAE2] sm:p-4">
                 {logs.length === 0 ? (
                   <div className="text-[#9E9B92]">
@@ -898,7 +975,7 @@ export function SettingsTab({
                 {/* Mobile list */}
                 <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
                   {loadingHistory && syncedEmails.length === 0 ? (
-                    Array.from({ length: 4 }).map((_, idx) => (
+                    Array.from({ length: 3 }).map((_, idx) => (
                       <div
                         key={idx}
                         className="flex items-center justify-between gap-2 p-3"
@@ -923,7 +1000,7 @@ export function SettingsTab({
                       </EmptyHeader>
                     </Empty>
                   ) : (
-                    syncedEmails.slice(0, 10).map((mail) => (
+                    mobileSyncedEmails.map((mail) => (
                       <div
                         key={mail.uid}
                         className="flex items-center justify-between gap-2 p-3 text-xs"
@@ -961,6 +1038,19 @@ export function SettingsTab({
                     ))
                   )}
                 </div>
+                {syncedEmails.length > 3 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setShowAllSyncedEmails((v) => !v)}
+                    className="mt-2 w-full rounded-full text-muted-foreground md:hidden"
+                  >
+                    {showAllSyncedEmails
+                      ? "收起"
+                      : `展开全部（共 ${Math.min(10, syncedEmails.length)} 条）`}
+                  </Button>
+                )}
 
                 {/* Desktop table */}
                 <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
@@ -1056,7 +1146,7 @@ export function SettingsTab({
                 {/* Mobile list */}
                 <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
                   {loadingHistory && syncRuns.length === 0 ? (
-                    Array.from({ length: 4 }).map((_, idx) => (
+                    Array.from({ length: 3 }).map((_, idx) => (
                       <div
                         key={idx}
                         className="flex items-center justify-between gap-2 p-3"
@@ -1083,7 +1173,7 @@ export function SettingsTab({
                       </EmptyHeader>
                     </Empty>
                   ) : (
-                    syncRuns.slice(0, 10).map((run) => {
+                    mobileSyncRuns.map((run) => {
                       const runTokens =
                         (run.input_tokens ?? 0) + (run.output_tokens ?? 0);
                       return (
@@ -1144,6 +1234,19 @@ export function SettingsTab({
                     })
                   )}
                 </div>
+                {syncRuns.length > 3 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setShowAllSyncRuns((v) => !v)}
+                    className="mt-2 w-full rounded-full text-muted-foreground md:hidden"
+                  >
+                    {showAllSyncRuns
+                      ? "收起"
+                      : `展开全部（共 ${Math.min(10, syncRuns.length)} 条）`}
+                  </Button>
+                )}
 
                 {/* Desktop table */}
                 <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
@@ -1409,7 +1512,7 @@ export function SettingsTab({
                       }))
                     }
                     placeholder="留空使用 SDK 默认，或填入模型 ID"
-                    className="font-mono text-xs"
+                    className="font-mono text-base sm:text-xs"
                   />
                 </div>
 
@@ -1454,7 +1557,7 @@ export function SettingsTab({
                       }))
                     }
                     placeholder="留空使用 SDK 默认，或填入模型 ID"
-                    className="font-mono text-xs"
+                    className="font-mono text-base sm:text-xs"
                   />
                 </div>
               </div>
@@ -1559,7 +1662,7 @@ export function SettingsTab({
                     </EmptyHeader>
                   </Empty>
                 ) : (
-                  aiUsage.recentLogs.slice(0, 10).map((item) => (
+                  mobileAiLogs.map((item) => (
                     <div key={item.id} className="space-y-1.5 p-3 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
@@ -1596,6 +1699,19 @@ export function SettingsTab({
                   ))
                 )}
               </div>
+              {aiUsage && aiUsage.recentLogs.length > 3 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setShowAllAiLogs((v) => !v)}
+                  className="mt-2 w-full rounded-full text-muted-foreground md:hidden"
+                >
+                  {showAllAiLogs
+                    ? "收起"
+                    : `展开全部（共 ${Math.min(10, aiUsage.recentLogs.length)} 条）`}
+                </Button>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -1646,7 +1762,7 @@ export function SettingsTab({
                       }))
                     }
                     placeholder="0 17 * * *"
-                    className="font-mono"
+                    className="font-mono text-base sm:text-sm"
                   />
                   <Select
                     value={
@@ -1679,6 +1795,7 @@ export function SettingsTab({
                 <Input
                   id="sync-days"
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={365}
                   value={settings.default_sync_days}
@@ -1688,6 +1805,7 @@ export function SettingsTab({
                       default_sync_days: e.target.value,
                     }))
                   }
+                  className="text-base sm:text-sm"
                 />
               </div>
 
@@ -1992,6 +2110,7 @@ export function SettingsTab({
                         <InputOTP
                           id="totp-confirm-code"
                           maxLength={6}
+                          inputMode="numeric"
                           pattern={REGEXP_ONLY_DIGITS}
                           value={totpConfirmCode}
                           onChange={setTotpConfirmCode}
@@ -2083,6 +2202,7 @@ export function SettingsTab({
                           <InputOTP
                             id="totp-manage-code"
                             maxLength={6}
+                            inputMode="numeric"
                             pattern={REGEXP_ONLY_DIGITS}
                             value={totpManageCode}
                             onChange={setTotpManageCode}
@@ -2100,7 +2220,7 @@ export function SettingsTab({
                             value={totpManageCode}
                             onChange={(e) => setTotpManageCode(e.target.value)}
                             placeholder="输入 6 位动态码或 XXXX-XXXX"
-                            className="font-mono sm:w-56"
+                            className="font-mono text-base sm:w-56 sm:text-sm"
                             required
                           />
                         )}
@@ -2150,6 +2270,49 @@ export function SettingsTab({
           </Card>
         </div>
       </Section>
+
+      {/* Mobile Account Logout Card */}
+      {env?.accessPasswordEnabled && onLogout && (
+        <div className="pt-2 sm:hidden">
+          <div className="rounded-2xl border border-border/80 bg-card p-3.5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLogoutDialogOpen(true)}
+              className="h-10 w-full rounded-full border-destructive/25 text-destructive hover:bg-destructive/5 hover:text-destructive"
+            >
+              <LogOut className="size-4" />
+              退出登录
+            </Button>
+          </div>
+
+          <AlertDialog
+            open={logoutDialogOpen}
+            onOpenChange={setLogoutDialogOpen}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>确认退出登录？</AlertDialogTitle>
+                <AlertDialogDescription>
+                  退出后需要重新输入访问密钥才能查看账单数据。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>取消</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => {
+                    setLogoutDialogOpen(false);
+                    onLogout();
+                  }}
+                >
+                  确认退出
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      )}
     </div>
   );
 }

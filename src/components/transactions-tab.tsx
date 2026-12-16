@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -304,15 +304,75 @@ export function TransactionsTab({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const exportUrl = `/api/transactions/export?${buildQueryString(false)}`;
 
+  const groupedByDate = useMemo(() => {
+    const groups: Array<{
+      date: string;
+      items: TransactionRecord[];
+      daySpend: number;
+    }> = [];
+    for (const tx of items) {
+      const delta =
+        tx.trans_type.includes("退") || tx.amount < 0
+          ? -Math.abs(tx.amount)
+          : tx.amount;
+      const last = groups[groups.length - 1];
+      if (last && last.date === tx.trans_date) {
+        last.items.push(tx);
+        last.daySpend += delta;
+      } else {
+        groups.push({ date: tx.trans_date, items: [tx], daySpend: delta });
+      }
+    }
+    return groups;
+  }, [items]);
+
+  function renderMobileTxRow(tx: TransactionRecord) {
+    const isRefund = tx.trans_type.includes("退");
+    return (
+      <button
+        key={tx.id}
+        type="button"
+        onClick={() => openEditDialog(tx)}
+        className="w-full cursor-pointer px-3.5 py-3 text-left transition-colors active:bg-secondary/60"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">
+            {tx.merchant}
+          </span>
+          <span
+            className={`shrink-0 text-right font-serif text-[17px] leading-snug font-medium tabular-nums ${
+              isRefund ? "text-sage" : "text-foreground"
+            }`}
+          >
+            {isRefund ? "+" : "-"}¥{Math.abs(tx.amount).toFixed(2)}
+          </span>
+        </div>
+        <p className="mt-1 truncate text-xs text-muted-foreground tabular-nums">
+          {sortBy === "trans_date"
+            ? tx.trans_time || tx.trans_date
+            : `${tx.trans_date}${tx.trans_time ? ` ${tx.trans_time}` : ""}`}{" "}
+          · {tx.category} · {tx.channel || "直接消费"}
+          {tx.card_last4 ? ` · 尾号${tx.card_last4}` : ""}
+        </p>
+        {tx.note && (
+          <p className="mt-1 truncate text-xs text-muted-foreground/90">
+            备注：{tx.note}
+          </p>
+        )}
+      </button>
+    );
+  }
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-4 sm:space-y-8">
       <PageHeader
+        className="hidden sm:flex"
         eyebrow="消费明细"
         title={<TypewriterText text="每一笔，都有迹可循" />}
       />
       <Collapsible open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
-        <Card>
-          <CardHeader className="pb-3">
+        <Card className="border-0 bg-transparent py-0 sm:border sm:bg-card sm:py-6">
+          <CardHeader className="px-0 pb-2 sm:px-6 sm:pb-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-xs text-muted-foreground sm:text-sm">
@@ -368,19 +428,21 @@ export function TransactionsTab({
             </div>
           </CardHeader>
 
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-3 px-0 sm:space-y-4 sm:px-6">
             {/* Search & filters warm oat toolbar */}
             <div className="grid gap-3 rounded-xl border border-border/60 bg-secondary/45 p-3 md:grid-cols-6">
               <div className="relative md:col-span-2">
-                <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+                <Search className="absolute left-3 top-3 size-4 text-muted-foreground sm:top-2.5" />
                 <Input
+                  type="search"
+                  enterKeyHint="search"
                   value={keyword}
                   onChange={(e) => {
                     setKeyword(e.target.value);
                     setPage(1);
                   }}
                   placeholder="搜索商户名称、原始描述或备注..."
-                  className="pl-9"
+                  className="h-10 rounded-xl pl-9 text-base sm:h-9 sm:rounded-lg sm:text-sm"
                 />
               </div>
 
@@ -546,125 +608,60 @@ export function TransactionsTab({
               </div>
             )}
 
-          {/* Mobile Card List (< md) */}
+          {/* Mobile Date-Grouped Card List (< md) */}
           <div
-            className={`divide-y divide-border/70 rounded-xl border border-border bg-card transition-opacity duration-150 md:hidden ${
+            className={`space-y-3 transition-opacity duration-150 md:hidden ${
               loading && items.length > 0 ? "opacity-65" : "opacity-100"
             }`}
           >
             {loading && items.length === 0 ? (
-              Array.from({ length: 6 }).map((_, idx) => (
-                <div key={idx} className="space-y-2.5 p-3.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1.5">
-                      <Skeleton className="h-4 w-36" />
-                      <Skeleton className="h-3 w-28" />
+              <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div key={idx} className="space-y-2 p-3.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <Skeleton className="h-4 w-40" />
+                      <Skeleton className="h-5 w-16" />
                     </div>
-                    <Skeleton className="h-4 w-16" />
+                    <Skeleton className="h-3 w-48" />
                   </div>
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <Skeleton className="h-7 w-18 rounded-full" />
-                    <Skeleton className="h-7 w-[104px] rounded-full" />
-                  </div>
-                </div>
-              ))
+                ))}
+              </div>
             ) : items.length === 0 ? (
-              <Empty className="border-0 py-8">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <ReceiptText />
-                  </EmptyMedia>
-                  <EmptyTitle className="text-base">
-                    暂无符合条件的消费记录
-                  </EmptyTitle>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              items.map((tx) => (
-                <div key={tx.id} className="space-y-2 p-3.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-medium">
-                          {tx.merchant}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                        {tx.trans_date} {tx.trans_time ?? ""}
-                        {tx.card_last4 ? ` · 尾号${tx.card_last4}` : ""}
-                      </p>
-                    </div>
-                    <div
-                      className={`shrink-0 text-right text-sm font-medium tabular-nums ${
-                        tx.trans_type.includes("退") ? "text-sage" : "text-foreground"
-                      }`}
-                    >
-                      {tx.trans_type.includes("退") ? "+" : ""}¥{tx.amount.toFixed(2)}
-                    </div>
+              <div className="overflow-hidden rounded-2xl border border-border/80 bg-card">
+                <Empty className="border-0 py-8">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <ReceiptText />
+                    </EmptyMedia>
+                    <EmptyTitle className="text-base">
+                      暂无符合条件的消费记录
+                    </EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
+              </div>
+            ) : sortBy === "trans_date" ? (
+              groupedByDate.map((group) => (
+                <div key={group.date} className="space-y-1">
+                  <div className="flex items-center justify-between px-1 pt-1 text-xs text-muted-foreground tabular-nums">
+                    <span className="font-medium">{group.date}</span>
+                    <span>
+                      {group.items.length} 笔 ·{" "}
+                      {group.daySpend < 0 ? "-" : ""}¥
+                      {Math.abs(group.daySpend).toLocaleString("zh-CN", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
                   </div>
-
-                  {(tx.note || tx.raw_description) && (
-                    <p className="truncate text-xs text-muted-foreground">
-                      {tx.note ? `备注：${tx.note}` : tx.raw_description}
-                    </p>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Badge variant="outline" size="md" className="max-w-[116px] truncate">
-                        {tx.channel || "直接消费"}
-                      </Badge>
-                      <Select
-                        value={tx.category}
-                        onValueChange={(val) =>
-                          handleQuickCategoryChange(tx.id, val)
-                        }
-                      >
-                        <SelectTrigger size="xs" className="w-[104px] rounded-full text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {BILL_CATEGORIES.map((c) => (
-                            <SelectItem key={c} value={c}>
-                              {c}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            className="rounded-full"
-                            onClick={() => openEditDialog(tx)}
-                            aria-label="编辑商户与备注"
-                          >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>编辑商户与备注</TooltipContent>
-                      </Tooltip>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            className="rounded-full text-muted-foreground hover:text-destructive"
-                            onClick={() => setDeletingTx(tx)}
-                            aria-label="删除记录"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>删除记录</TooltipContent>
-                      </Tooltip>
-                    </div>
+                  <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
+                    {group.items.map((tx) => renderMobileTxRow(tx))}
                   </div>
                 </div>
               ))
+            ) : (
+              <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
+                {items.map((tx) => renderMobileTxRow(tx))}
+              </div>
             )}
           </div>
 
@@ -864,9 +861,9 @@ export function TransactionsTab({
                       href="#"
                       aria-disabled={page <= 1}
                       tabIndex={page <= 1 ? -1 : undefined}
-                      className={
-                        page <= 1 ? "pointer-events-none opacity-50" : undefined
-                      }
+                      className={`h-9 sm:h-8 ${
+                        page <= 1 ? "pointer-events-none opacity-50" : ""
+                      }`}
                       onClick={(e) => {
                         e.preventDefault();
                         if (page > 1) setPage((p) => p - 1);
@@ -905,11 +902,9 @@ export function TransactionsTab({
                       href="#"
                       aria-disabled={page >= totalPages}
                       tabIndex={page >= totalPages ? -1 : undefined}
-                      className={
-                        page >= totalPages
-                          ? "pointer-events-none opacity-50"
-                          : undefined
-                      }
+                      className={`h-9 sm:h-8 ${
+                        page >= totalPages ? "pointer-events-none opacity-50" : ""
+                      }`}
                       onClick={(e) => {
                         e.preventDefault();
                         if (page < totalPages) setPage((p) => p + 1);
@@ -924,13 +919,17 @@ export function TransactionsTab({
       </Card>
       </Collapsible>
 
-      {/* Edit Dialog */}
+      {/* Edit Dialog (Bottom Sheet on mobile) */}
       <Dialog
         open={Boolean(editingTx)}
         onOpenChange={(open) => !open && setEditingTx(null)}
       >
-        <DialogContent className="rounded-2xl border-border bg-card">
-          <DialogHeader>
+        <DialogContent className="rounded-2xl border-border bg-card max-sm:top-auto max-sm:right-0 max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-3xl max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div
+            aria-hidden="true"
+            className="mx-auto -mt-2 mb-1 h-1 w-10 rounded-full bg-border sm:hidden"
+          />
+          <DialogHeader className="text-left">
             <DialogTitle className="font-serif text-lg font-medium">
               编辑交易明细
             </DialogTitle>
@@ -938,13 +937,40 @@ export function TransactionsTab({
               编辑交易明细
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-2">
+          {editingTx && (
+            <div className="space-y-1 rounded-xl border border-border/70 bg-secondary/45 px-3.5 py-2.5 text-xs">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-muted-foreground tabular-nums">
+                  {editingTx.trans_date} {editingTx.trans_time ?? ""}
+                  {editingTx.card_last4 ? ` · 尾号${editingTx.card_last4}` : ""}
+                </span>
+                <span
+                  className={`font-serif text-base font-medium tabular-nums ${
+                    editingTx.trans_type.includes("退")
+                      ? "text-sage"
+                      : "text-foreground"
+                  }`}
+                >
+                  {editingTx.trans_type.includes("退") ? "+" : "-"}¥
+                  {Math.abs(editingTx.amount).toFixed(2)}
+                </span>
+              </div>
+              <div className="truncate text-muted-foreground">
+                {editingTx.channel || "直接消费"}
+                {editingTx.raw_description
+                  ? ` · ${editingTx.raw_description}`
+                  : ""}
+              </div>
+            </div>
+          )}
+          <div className="space-y-4 py-1 sm:py-2">
             <div className="space-y-1.5">
               <Label htmlFor="edit-merchant">商户名称</Label>
               <Input
                 id="edit-merchant"
                 value={editMerchant}
                 onChange={(e) => setEditMerchant(e.target.value)}
+                className="text-base sm:text-sm"
               />
             </div>
             <div className="space-y-1.5">
@@ -969,10 +995,26 @@ export function TransactionsTab({
                 value={editNote}
                 onChange={(e) => setEditNote(e.target.value)}
                 placeholder="例如：公司报销 / 朋友聚餐AA"
+                className="text-base sm:text-sm"
               />
             </div>
           </div>
           <DialogFooter>
+            {editingTx && (
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-full border-destructive/30 text-destructive hover:bg-destructive/5 hover:text-destructive sm:hidden"
+                onClick={() => {
+                  const target = editingTx;
+                  setEditingTx(null);
+                  setDeletingTx(target);
+                }}
+              >
+                <Trash2 className="size-3.5" />
+                删除此记录
+              </Button>
+            )}
             <Button
               variant="outline"
               className="rounded-full"

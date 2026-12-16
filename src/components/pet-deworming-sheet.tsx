@@ -310,7 +310,7 @@ export function PetDewormingSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-[100dvh] w-full flex-col gap-0 overflow-hidden border-l border-border bg-background p-0 sm:max-w-md">
-        <SheetHeader className="shrink-0 border-b border-border/80 bg-card/60 px-4 py-4 backdrop-blur-sm sm:px-6">
+        <SheetHeader className="shrink-0 border-b border-border/80 bg-card/60 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 pl-4 pr-12 backdrop-blur-sm sm:px-6 sm:py-4">
           <SheetTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
             <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
               <PawPrint className="size-3.5" />
@@ -322,7 +322,7 @@ export function PetDewormingSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
           {/* Dual-track countdown cards */}
           <div className="grid grid-cols-2 gap-3">
             <TrackCard
@@ -416,7 +416,7 @@ export function PetDewormingSheet({
                 value={brand}
                 onChange={(e) => setBrand(e.target.value)}
                 placeholder="如大宠爱、博来恩、海乐妙（可选）"
-                className="h-9 rounded-xl text-sm"
+                className="h-9 rounded-xl text-base sm:text-sm"
                 maxLength={60}
               />
             </div>
@@ -445,13 +445,14 @@ export function PetDewormingSheet({
                 <Input
                   id="pet-weight"
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min={0.5}
                   max={30}
                   value={weightKg}
                   onChange={(e) => setWeightKg(e.target.value)}
                   placeholder="可选"
-                  className="h-9 rounded-xl text-xs tabular-nums"
+                  className="h-9 rounded-xl text-base tabular-nums sm:text-xs"
                 />
               </div>
             </div>
@@ -487,13 +488,14 @@ export function PetDewormingSheet({
               <Input
                 id="pet-cycle"
                 type="number"
+                inputMode="numeric"
                 min={7}
                 max={365}
                 value={cycleDays}
                 onChange={(e) =>
                   setCycleDays(Math.max(7, Math.min(365, Number(e.target.value) || 30)))
                 }
-                className="h-9 rounded-xl text-xs tabular-nums"
+                className="h-9 rounded-xl text-base tabular-nums sm:text-xs"
                 required
               />
             </div>
@@ -508,7 +510,7 @@ export function PetDewormingSheet({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="如滴药部位、精神状态（可选）"
-                className="h-9 rounded-xl text-xs"
+                className="h-9 rounded-xl text-base sm:text-xs"
                 maxLength={200}
               />
             </div>

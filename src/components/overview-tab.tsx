@@ -78,6 +78,14 @@ const RANGE_LABELS: Record<string, string> = {
   all: "全部记录",
 };
 
+const MOBILE_RANGE_PILLS = [
+  { value: "month", label: "本月" },
+  { value: "7", label: "近7天" },
+  { value: "30", label: "近30天" },
+  { value: "90", label: "近90天" },
+  { value: "all", label: "全部" },
+] as const;
+
 function formatMoney(n: number | null | undefined): string {
   if (n === null || n === undefined) return "--";
   return n.toLocaleString("zh-CN", {
@@ -102,14 +110,14 @@ function Section({
 }) {
   return (
     <Reveal className={className}>
-      <section className="border-t border-border pt-6 sm:pt-8">
-        <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
+      <section className="border-t border-border pt-5 sm:pt-8">
+        <div className="mb-3.5 flex items-end justify-between gap-4 sm:mb-7">
           <div>
-            <h3 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+            <h3 className="font-serif text-lg font-medium tracking-tight text-foreground sm:text-2xl">
               {title}
             </h3>
             {description && (
-              <p className="mt-1.5 text-sm text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground sm:mt-1.5 sm:text-sm">
                 {description}
               </p>
             )}
@@ -134,13 +142,13 @@ function Stat({
   return (
     <motion.div
       variants={fadeUpItemVariants}
-      className="min-w-0 lg:border-l lg:border-border lg:pl-8 lg:first:border-l-0 lg:first:pl-0"
+      className="min-w-0 rounded-2xl border border-border/75 bg-card/90 p-3.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 lg:border-l lg:border-border lg:pl-8 lg:first:border-l-0 lg:first:pl-0"
     >
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <div className="mt-2 font-serif text-[28px] leading-tight font-medium tracking-tight tabular-nums text-foreground sm:text-4xl">
+      <p className="text-xs text-muted-foreground sm:text-sm">{label}</p>
+      <div className="mt-1.5 font-serif text-[22px] leading-tight font-medium tracking-tight tabular-nums text-foreground sm:mt-2 sm:text-4xl">
         {children}
       </div>
-      <p className="mt-2 truncate text-xs text-muted-foreground sm:text-sm">
+      <p className="mt-1.5 truncate text-[11px] text-muted-foreground sm:mt-2 sm:text-sm">
         {caption}
       </p>
     </motion.div>
@@ -166,8 +174,24 @@ export function OverviewTab({
 }: OverviewTabProps) {
   if (loading && !stats) {
     return (
-      <div className="space-y-14 sm:space-y-20">
-        <div className="flex flex-col gap-6 pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="space-y-6 sm:space-y-20">
+        <div className="space-y-3 sm:hidden">
+          <div className="space-y-3 rounded-2xl border border-border/80 bg-card p-4">
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-3.5 w-20" />
+              <Skeleton className="h-4 w-16 rounded-full" />
+            </div>
+            <Skeleton className="h-9 w-40" />
+            <Skeleton className="h-3.5 w-36" />
+          </div>
+          <div className="flex items-center gap-1.5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-7 w-14 rounded-full" />
+            ))}
+          </div>
+        </div>
+
+        <div className="hidden flex-col gap-6 pb-4 sm:flex sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-3xl space-y-4">
             <Skeleton className="h-4 w-16" />
             <div className="space-y-3">
@@ -179,15 +203,15 @@ export function OverviewTab({
           <Skeleton className="h-9 w-full rounded-full sm:w-[148px]" />
         </div>
 
-        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}
-              className="space-y-3 lg:border-l lg:border-border lg:pl-8 lg:first:border-l-0 lg:first:pl-0"
+              className="space-y-2.5 rounded-2xl border border-border/75 bg-card/90 p-3.5 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 lg:border-l lg:border-border lg:pl-8 lg:first:border-l-0 lg:first:pl-0"
             >
               <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-9 w-32 sm:h-10 sm:w-40" />
-              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-7 w-28 sm:h-10 sm:w-40" />
+              <Skeleton className="h-3.5 w-24" />
             </div>
           ))}
         </div>
@@ -225,9 +249,79 @@ export function OverviewTab({
   const rangeLabel = RANGE_LABELS[rangeKey] ?? "统计区间";
 
   return (
-    <div className="space-y-10 sm:space-y-20">
-      {/* Hero */}
+    <div className="space-y-6 sm:space-y-20">
+      {/* Mobile App Hero */}
+      <div className="space-y-3 sm:hidden">
+        <div className="rounded-2xl border border-border/80 bg-card p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {rangeLabel}总支出
+            </span>
+            <Badge
+              variant="secondary"
+              size="sm"
+              className="font-mono text-[10px] font-normal text-muted-foreground tabular-nums"
+            >
+              {kpis?.latestStatementDate
+                ? `截至 ${kpis.latestStatementDate.slice(5)}`
+                : "待同步"}
+            </Badge>
+          </div>
+          <div className="mt-2 font-serif text-[34px] leading-none font-medium tracking-tight tabular-nums text-brand-deep">
+            <AnimatedNumber
+              value={kpis?.totalSpent ?? 0}
+              format={(n) => `¥${formatMoney(n)}`}
+            />
+          </div>
+          <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              已同步 {kpis?.totalSyncedEmails ?? 0} 封日报邮件
+            </span>
+            {!hasTransactions && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="h-6 rounded-full px-2.5 text-[11px]"
+                onClick={onStartSync}
+              >
+                立即同步
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="统计周期"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
+        >
+          {MOBILE_RANGE_PILLS.map((pill) => {
+            const active = rangeKey === pill.value;
+            return (
+              <button
+                key={pill.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onRangeChange(pill.value)}
+                className={cn(
+                  "shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors active:scale-95",
+                  active
+                    ? "bg-foreground text-background"
+                    : "border border-border/80 bg-card text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Desktop Hero */}
       <PageHeader
+        className="hidden sm:flex"
         eyebrow="消费总览"
         title={
           <>
@@ -261,12 +355,12 @@ export function OverviewTab({
         </Select>
       </PageHeader>
 
-      {/* Key figures: borderless columns separated by hairlines */}
+      {/* Key figures: 2x2 cards on mobile, borderless columns separated by hairlines on desktop */}
       <motion.div
         variants={staggerContainerVariants}
         initial="hidden"
         animate="show"
-        className="grid grid-cols-2 gap-x-5 gap-y-6 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-3 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4"
       >
         <Stat
           label="交易笔数"
@@ -358,13 +452,13 @@ export function OverviewTab({
       ) : (
         <div
           className={cn(
-            "space-y-10 transition-opacity duration-200 sm:space-y-20",
+            "space-y-6 transition-opacity duration-200 sm:space-y-20",
             loading ? "opacity-70" : "opacity-100"
           )}
         >
           <OverviewCharts stats={stats} />
 
-          <div className="grid gap-x-16 gap-y-14 lg:grid-cols-12">
+          <div className="grid gap-x-16 gap-y-8 sm:gap-y-14 lg:grid-cols-12">
             <Section
               title="支付渠道"
               className="lg:col-span-5"
@@ -413,7 +507,8 @@ export function OverviewTab({
                 {(stats?.recentTransactions ?? []).map((tx) => (
                   <li
                     key={tx.id}
-                    className="flex items-center justify-between gap-4 py-3.5"
+                    onClick={onJumpToTransactions}
+                    className="-mx-2 flex cursor-pointer items-center justify-between gap-4 rounded-xl px-2 py-3.5 transition-colors active:bg-secondary/50 sm:mx-0 sm:cursor-default sm:rounded-none sm:px-0 sm:active:bg-transparent"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">

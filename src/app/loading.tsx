@@ -5,11 +5,11 @@ export default function Loading() {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       {/* Header placeholder matching DashboardShell */}
-      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex shrink-0 items-center gap-2.5">
-            <BrandMark className="size-7" />
-            <span className="font-serif text-[22px] font-medium tracking-tight text-foreground">
+      <header className="sticky top-0 z-30 bg-background/85 pt-safe backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:h-16 sm:px-6">
+          <div className="flex shrink-0 items-center gap-2">
+            <BrandMark className="size-6 sm:size-7" />
+            <span className="font-serif text-[19px] font-medium tracking-tight text-foreground sm:text-[22px]">
               票根
             </span>
           </div>
@@ -21,15 +21,32 @@ export default function Loading() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Skeleton className="h-9 w-24 rounded-full sm:w-28" />
-            <Skeleton className="h-9 w-16 rounded-full sm:w-24" />
+            <Skeleton className="h-9 w-16 rounded-full sm:w-20" />
+            <Skeleton className="hidden h-9 w-24 rounded-full sm:block" />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-14 px-4 pt-8 pb-16 sm:space-y-20 sm:px-6 sm:pt-14 sm:pb-24">
-        {/* Hero skeleton */}
-        <div className="flex flex-col gap-6 pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 pt-4 pb-24 sm:space-y-20 sm:px-6 sm:pt-14 sm:pb-24">
+        {/* Mobile Hero Skeleton */}
+        <div className="space-y-3 sm:hidden">
+          <div className="space-y-3 rounded-2xl border border-border/80 bg-card p-4">
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-3.5 w-20" />
+              <Skeleton className="h-4 w-16 rounded-full" />
+            </div>
+            <Skeleton className="h-9 w-40" />
+            <Skeleton className="h-3.5 w-36" />
+          </div>
+          <div className="flex items-center gap-1.5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-7 w-14 rounded-full" />
+            ))}
+          </div>
+        </div>
+
+        {/* Desktop Hero skeleton */}
+        <div className="hidden flex-col gap-6 pb-4 sm:flex sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-3xl space-y-4">
             <Skeleton className="h-4 w-16" />
             <div className="space-y-3">
@@ -84,6 +101,24 @@ export default function Loading() {
           </section>
         </div>
       </main>
+
+      {/* Mobile Bottom Tab Bar Skeleton */}
+      <nav
+        aria-hidden="true"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-background/95 pb-safe sm:hidden"
+      >
+        <div className="grid grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="flex min-h-[54px] flex-col items-center justify-center gap-1 py-1.5"
+            >
+              <Skeleton className="h-6 w-10 rounded-full" />
+              <Skeleton className="h-2.5 w-7" />
+            </div>
+          ))}
+        </div>
+      </nav>
     </div>
   );
 }

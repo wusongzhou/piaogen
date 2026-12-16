@@ -9,6 +9,7 @@ import {
   ListOrdered,
   LogOut,
   PawPrint,
+  RefreshCw,
   Settings,
   Sparkles,
   AlertTriangle,
@@ -29,6 +30,8 @@ import { BeianLinks } from "@/components/beian-links";
 import { RouteCurtainReveal } from "@/components/login-curtains";
 import { EASE_EDITORIAL, SPRING_PILL } from "@/components/motion-primitives";
 import { OverviewTab } from "@/components/overview-tab";
+import { useIsAppShell } from "@/lib/app-mode";
+import { cn } from "@/lib/utils";
 import type {
   DashboardStats,
   EnvReadiness,
@@ -95,6 +98,13 @@ const NAV_ITEMS = [
   { key: "settings", label: "设置", shortLabel: "设置", Icon: Settings },
 ] as const;
 
+const MOBILE_NAV_ITEMS = [
+  { key: "overview", shortLabel: "总览", Icon: LayoutDashboard },
+  { key: "transactions", shortLabel: "明细", Icon: ListOrdered },
+  { key: "ai", shortLabel: "AI 助手", Icon: Sparkles },
+  { key: "settings", shortLabel: "设置", Icon: Settings },
+] as const;
+
 interface DashboardShellProps {
   initialStats?: DashboardStats | null;
   initialEnv?: EnvReadiness | null;
@@ -107,6 +117,7 @@ export function DashboardShell({
   initialPetSummary = null,
 }: DashboardShellProps) {
   const router = useRouter();
+  const isAppShell = useIsAppShell();
   const [activeTab, setActiveTab] = useState("overview");
   const [rangeKey, setRangeKey] = useState("30");
   const [stats, setStats] = useState<DashboardStats | null>(initialStats);
@@ -124,6 +135,10 @@ export function DashboardShell({
   const [petBannerDismissed, setPetBannerDismissed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const hasInitialDataRef = useRef(Boolean(initialStats));
+  const handlingPopstateRef = useRef(false);
+  const activeTabRef = useRef(activeTab);
+  const chatOpenRef = useRef(chatOpen);
+  const petOpenRef = useRef(petOpen);
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -173,6 +188,48 @@ export function DashboardShell({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    chatOpenRef.current = chatOpen;
+    petOpenRef.current = petOpen;
+  }, [activeTab, chatOpen, petOpen]);
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      handlingPopstateRef.current = true;
+      try {
+        const st = (event.state ?? {}) as {
+          piaogenOverlay?: string;
+          piaogenTab?: string;
+        };
+        const hadOpenOverlay = chatOpenRef.current || petOpenRef.current;
+        if (chatOpenRef.current && st.piaogenOverlay !== "chat") {
+          setChatOpen(false);
+        }
+        if (petOpenRef.current && st.piaogenOverlay !== "pet") {
+          setPetOpen(false);
+        }
+        if (!hadOpenOverlay) {
+          const nextTab =
+            st.piaogenTab === "transactions" || st.piaogenTab === "settings"
+              ? st.piaogenTab
+              : "overview";
+          if (nextTab !== activeTabRef.current) {
+            setActiveTab(nextTab);
+            window.scrollTo({ top: 0, behavior: "instant" });
+          }
+        }
+      } finally {
+        queueMicrotask(() => {
+          handlingPopstateRef.current = false;
+        });
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   const handleDataMutated = useCallback(() => {
     setRefreshSignal((s) => s + 1);
   }, []);
@@ -183,10 +240,89 @@ export function DashboardShell({
     router.refresh();
   }
 
+  function openChatSheet() {
+    setChatMounted(true);
+    if (!chatOpen) {
+      setChatOpen(true);
+      if (
+        typeof window !== "undefined" &&
+        window.history.state?.piaogenOverlay !== "chat"
+      ) {
+        window.history.pushState(
+          { ...(window.history.state ?? {}), piaogenOverlay: "chat" },
+          ""
+        );
+      }
+    }
+  }
+
+  function handleChatOpenChange(nextOpen: boolean) {
+    setChatOpen(nextOpen);
+    if (
+      !nextOpen &&
+      !handlingPopstateRef.current &&
+      typeof window !== "undefined" &&
+      window.history.state?.piaogenOverlay === "chat"
+    ) {
+      window.history.back();
+    }
+  }
+
+  function openPetSheet() {
+    setPetMounted(true);
+    if (!petOpen) {
+      setPetOpen(true);
+      if (
+        typeof window !== "undefined" &&
+        window.history.state?.piaogenOverlay !== "pet"
+      ) {
+        window.history.pushState(
+          { ...(window.history.state ?? {}), piaogenOverlay: "pet" },
+          ""
+        );
+      }
+    }
+  }
+
+  function handlePetOpenChange(nextOpen: boolean) {
+    setPetOpen(nextOpen);
+    if (
+      !nextOpen &&
+      !handlingPopstateRef.current &&
+      typeof window !== "undefined" &&
+      window.history.state?.piaogenOverlay === "pet"
+    ) {
+      window.history.back();
+    }
+  }
+
   function handleTabChange(nextTab: string) {
+    if (nextTab === activeTab) {
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      return;
+    }
     setActiveTab(nextTab);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "instant" });
+      if (!handlingPopstateRef.current) {
+        if (nextTab === "overview") {
+          if (window.history.state?.piaogenTab) {
+            window.history.back();
+          }
+        } else if (window.history.state?.piaogenTab) {
+          window.history.replaceState(
+            { ...(window.history.state ?? {}), piaogenTab: nextTab },
+            ""
+          );
+        } else {
+          window.history.pushState(
+            { ...(window.history.state ?? {}), piaogenTab: nextTab },
+            ""
+          );
+        }
+      }
     }
   }
 
@@ -201,19 +337,27 @@ export function DashboardShell({
       !env.qqAuthCodeConfigured ||
       !env.codebuddyKeyConfigured);
 
+  const mobileTitle =
+    activeTab === "transactions"
+      ? "消费明细"
+      : activeTab === "settings"
+        ? "设置"
+        : "票根";
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <RouteCurtainReveal />
       {/* Header: borderless until the page scrolls, like anthropic.com */}
       <header
-        className={`sticky top-0 z-30 bg-background/85 backdrop-blur-md transition-[border-color] duration-300 ${
+        className={cn(
+          "sticky top-0 z-30 bg-background/85 pt-safe backdrop-blur-md transition-[border-color] duration-300 select-none",
           scrolled ? "border-b border-border/80" : "border-b border-transparent"
-        }`}
+        )}
       >
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:gap-4 sm:px-6">
           <Link
             href="/"
-            className="flex shrink-0 items-center gap-2.5"
+            className="hidden shrink-0 items-center gap-2.5 sm:flex"
             aria-label="票根"
           >
             <BrandMark className="size-7" />
@@ -221,6 +365,18 @@ export function DashboardShell({
               票根
             </span>
           </Link>
+
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2 text-left sm:hidden"
+            aria-label="回到顶部"
+          >
+            {activeTab === "overview" && <BrandMark className="size-6 shrink-0" />}
+            <span className="truncate font-serif text-[19px] font-medium tracking-tight text-foreground">
+              {mobileTitle}
+            </span>
+          </button>
 
           <LayoutGroup id="header-nav">
             <nav
@@ -254,29 +410,45 @@ export function DashboardShell({
             </nav>
           </LayoutGroup>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {activeTab === "overview" && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 rounded-full sm:hidden"
+                onClick={() => void fetchDashboard()}
+                disabled={loading}
+                aria-label="刷新看板"
+              >
+                <RefreshCw
+                  className={cn(
+                    "size-4 text-muted-foreground",
+                    loading && "animate-spin text-brand-deep"
+                  )}
+                />
+              </Button>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="outline"
                   size="sm"
-                  className={`relative h-9 rounded-full ${
-                    petSummary?.urgent
-                      ? "border-brand/50 bg-brand-soft/45 px-2.5 text-brand-deep hover:bg-brand-soft/70 sm:px-3.5"
-                      : "w-9 px-0 sm:w-auto sm:px-3.5"
-                  }`}
-                  onClick={() => {
-                    setPetMounted(true);
-                    setPetOpen(true);
-                  }}
+                  className={cn(
+                    "relative h-9 rounded-full px-2.5 sm:px-3.5",
+                    petSummary?.urgent &&
+                      "border-brand/50 bg-brand-soft/45 text-brand-deep hover:bg-brand-soft/70"
+                  )}
+                  onClick={openPetSheet}
                   aria-label="妞妞驱虫记录"
                 >
                   <PawPrint
-                    className={`size-3.5 ${
+                    className={cn(
+                      "size-3.5",
                       petSummary?.urgent ? "text-brand-deep" : "text-muted-foreground"
-                    }`}
+                    )}
                   />
-                  <span className="hidden sm:inline">妞妞</span>
+                  <span>妞妞</span>
                   {petSummary?.urgent && (
                     <Badge
                       size="sm"
@@ -296,15 +468,11 @@ export function DashboardShell({
             <Button
               variant="outline"
               size="sm"
-              className="h-9 rounded-full px-3.5"
-              onClick={() => {
-                setChatMounted(true);
-                setChatOpen(true);
-              }}
+              className="hidden h-9 rounded-full px-3.5 sm:inline-flex"
+              onClick={openChatSheet}
             >
               <Sparkles className="size-3.5 text-brand-deep" />
-              <span className="sm:hidden">AI 助手</span>
-              <span className="hidden sm:inline">AI 账单助手</span>
+              <span>AI 账单助手</span>
             </Button>
             {env?.accessPasswordEnabled && (
               <Tooltip>
@@ -312,7 +480,7 @@ export function DashboardShell({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="size-9 rounded-full"
+                    className="hidden size-9 rounded-full sm:inline-flex"
                     onClick={handleLogout}
                     aria-label="退出登录"
                   >
@@ -331,7 +499,7 @@ export function DashboardShell({
         )}
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 pt-6 pb-14 sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24">
         <AnimatePresence initial={false}>
           {missingEnvConfig && (
             <motion.div
@@ -399,10 +567,7 @@ export function DashboardShell({
                     type="button"
                     size="xs"
                     className="rounded-full px-3"
-                    onClick={() => {
-                      setPetMounted(true);
-                      setPetOpen(true);
-                    }}
+                    onClick={openPetSheet}
                   >
                     去打卡
                   </Button>
@@ -454,52 +619,70 @@ export function DashboardShell({
                 refreshSignal={refreshSignal}
                 autoTriggerKey={syncTriggerKey}
                 onDataMutated={handleDataMutated}
+                onLogout={env?.accessPasswordEnabled ? handleLogout : undefined}
               />
             )}
           </motion.div>
         </AnimatePresence>
       </main>
 
-      {/* Editorial footer */}
-      <footer className="border-t border-border/70">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 pt-10 pb-28 sm:flex-row sm:px-6 sm:pb-10">
-          <div className="flex items-center gap-2.5">
-            <BrandMark className="size-6" />
-            <span className="font-serif text-lg text-foreground">票根</span>
+      {/* Editorial footer (desktop web only; hidden on mobile and app shell) */}
+      {!isAppShell && (
+        <footer className="hidden border-t border-border/70 sm:block">
+          <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-10 sm:flex-row sm:px-6">
+            <div className="flex items-center gap-2.5">
+              <BrandMark className="size-6" />
+              <span className="font-serif text-lg text-foreground">票根</span>
+            </div>
+            <BeianLinks className="justify-center sm:justify-end" />
           </div>
-          <BeianLinks className="justify-center sm:justify-end" />
-        </div>
-      </footer>
+        </footer>
+      )}
 
       {/* Mobile Bottom Tab Bar */}
       <LayoutGroup id="mobile-nav">
         <nav
           aria-label="移动端主导航"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-background/95 backdrop-blur-md pb-safe sm:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-background/95 pb-safe backdrop-blur-md select-none sm:hidden"
         >
-          <div className="grid grid-cols-3">
-            {NAV_ITEMS.map(({ key, shortLabel, Icon }) => {
-              const active = activeTab === key;
+          <div className="grid grid-cols-4">
+            {MOBILE_NAV_ITEMS.map(({ key, shortLabel, Icon }) => {
+              const active =
+                key === "ai" ? chatOpen : !chatOpen && activeTab === key;
               return (
                 <button
                   key={key}
                   type="button"
-                  onClick={() => handleTabChange(key)}
-                  className={`relative flex cursor-pointer flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors focus:outline-none focus-visible:bg-secondary/50 ${
+                  onClick={() => {
+                    if (key === "ai") {
+                      openChatSheet();
+                    } else {
+                      handleTabChange(key);
+                    }
+                  }}
+                  className={cn(
+                    "relative flex min-h-[54px] cursor-pointer flex-col items-center justify-center gap-1 py-1.5 text-[11px] transition-transform duration-150 active:scale-95 focus:outline-none focus-visible:bg-secondary/50",
                     active
-                      ? "text-foreground"
+                      ? "font-medium text-foreground"
                       : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="mobile-nav-indicator"
-                      transition={SPRING_PILL}
-                      className="absolute top-0 h-0.5 w-6 rounded-full bg-foreground"
-                    />
                   )}
-                  <Icon className="size-5" />
-                  <span>{shortLabel}</span>
+                >
+                  <span className="relative flex h-7 w-12 items-center justify-center rounded-full">
+                    {active && (
+                      <motion.span
+                        layoutId="mobile-nav-pill"
+                        transition={SPRING_PILL}
+                        className="absolute inset-0 rounded-full bg-brand-soft/85"
+                      />
+                    )}
+                    <Icon
+                      className={cn(
+                        "relative z-10 size-[18px]",
+                        active && "text-brand-deep"
+                      )}
+                    />
+                  </span>
+                  <span className="leading-none">{shortLabel}</span>
                 </button>
               );
             })}
@@ -510,7 +693,7 @@ export function DashboardShell({
       {chatMounted && (
         <AiChatSheet
           open={chatOpen}
-          onOpenChange={setChatOpen}
+          onOpenChange={handleChatOpenChange}
           codebuddyReady={Boolean(env?.codebuddyKeyConfigured)}
           onChatCompleted={handleDataMutated}
         />
@@ -519,7 +702,7 @@ export function DashboardShell({
       {petMounted && (
         <PetDewormingSheet
           open={petOpen}
-          onOpenChange={setPetOpen}
+          onOpenChange={handlePetOpenChange}
           initialSummary={petSummary}
           onSummaryChange={setPetSummary}
         />
