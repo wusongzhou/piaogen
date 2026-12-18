@@ -7,6 +7,8 @@ import {
   Bot,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   Cpu,
@@ -84,8 +86,10 @@ import { PageHeader } from "@/components/page-header";
 import { formatChinaDateTime } from "@/lib/time";
 import {
   BANK_SHORT_LABELS,
+  type AiUsageLogRecord,
   type AiUsageOverview,
   type AppSettings,
+  type BankCode,
   type CodebuddyModelOption,
   type EnvReadiness,
   type SyncRunRecord,
@@ -110,6 +114,8 @@ interface LogLine {
 
 const DEFAULT_MODEL_SENTINEL = "__sdk_default__";
 
+const HISTORY_PAGE_SIZE = 8;
+
 const BASE_SYNC_DAY_OPTIONS = [1, 3, 7, 30, 90, 365] as const;
 
 const CRON_PRESETS = [
@@ -130,6 +136,55 @@ function formatUsd(n: number): string {
   if (!n) return "$0.00";
   if (n < 0.01) return `$${n.toFixed(4)}`;
   return `$${n.toFixed(3)}`;
+}
+
+function TablePager({
+  page,
+  pageSize,
+  total,
+  loading,
+  onPageChange,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  loading?: boolean;
+  onPageChange: (nextPage: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (total === 0) return null;
+
+  return (
+    <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <span className="tabular-nums">
+        共 {total} 条 · 第 {page} / {totalPages} 页
+      </span>
+      <div className="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          className="h-7 rounded-full px-2.5"
+          disabled={loading || page <= 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          <ChevronLeft className="size-3.5" />
+          上一页
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          className="h-7 rounded-full px-2.5"
+          disabled={loading || page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+        >
+          下一页
+          <ChevronRight className="size-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 function Section({
@@ -240,25 +295,82 @@ export function SettingsTab({
   const [totpBusy, setTotpBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [mobileLogsOpen, setMobileLogsOpen] = useState(false);
-  const [showAllSyncedEmails, setShowAllSyncedEmails] = useState(false);
-  const [showAllSyncRuns, setShowAllSyncRuns] = useState(false);
-  const [showAllAiLogs, setShowAllAiLogs] = useState(false);
+  const [emailsPage, setEmailsPage] = useState(1);
+  const [emailsTotal, setEmailsTotal] = useState(0);
+  const [emailsBank, setEmailsBank] = useState<BankCode | "all">("all");
+  const [loadingEmailsPage, setLoadingEmailsPage] = useState(false);
+
+  const [runsPage, setRunsPage] = useState(1);
+  const [runsTotal, setRunsTotal] = useState(0);
+  const [loadingRunsPage, setLoadingRunsPage] = useState(false);
+
+  const [aiLogsPage, setAiLogsPage] = useState(1);
+  const [aiLogsTotal, setAiLogsTotal] = useState(0);
+  const [aiLogsScene, setAiLogsScene] = useState<"all" | "sync" | "chat">("all");
+  const [loadingAiLogsPage, setLoadingAiLogsPage] = useState(false);
+
+  const emailsPageRef = useRef(emailsPage);
+  const emailsBankRef = useRef(emailsBank);
+  const runsPageRef = useRef(runsPage);
+  const aiLogsPageRef = useRef(aiLogsPage);
+  const aiLogsSceneRef = useRef(aiLogsScene);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+
+  useEffect(() => {
+    emailsPageRef.current = emailsPage;
+    emailsBankRef.current = emailsBank;
+    runsPageRef.current = runsPage;
+    aiLogsPageRef.current = aiLogsPage;
+    aiLogsSceneRef.current = aiLogsScene;
+  }, [emailsPage, emailsBank, runsPage, aiLogsPage, aiLogsScene]);
 
   const loadAllState = useCallback(async () => {
     try {
+      const syncParams = new URLSearchParams({
+        emailsPage: String(emailsPageRef.current),
+        emailsPageSize: String(HISTORY_PAGE_SIZE),
+        emailsBank: emailsBankRef.current,
+        runsPage: String(runsPageRef.current),
+        runsPageSize: String(HISTORY_PAGE_SIZE),
+        aiLogsPage: String(aiLogsPageRef.current),
+        aiLogsPageSize: String(HISTORY_PAGE_SIZE),
+        aiLogsScene: aiLogsSceneRef.current,
+      });
+
       const [syncRes, settingsRes, totpRes] = await Promise.all([
-        fetch("/api/sync"),
+        fetch(`/api/sync?${syncParams.toString()}`),
         fetch("/api/settings"),
         fetch("/api/auth/2fa"),
       ]);
 
+      let syncLoadedAiUsage = false;
       if (syncRes.ok) {
         const syncData = await syncRes.json();
         setSyncedEmails(syncData.syncedEmails ?? []);
+        if (syncData.syncedEmailsPagination) {
+          setEmailsTotal(syncData.syncedEmailsPagination.total ?? 0);
+          setEmailsPage(syncData.syncedEmailsPagination.page ?? 1);
+        } else {
+          setEmailsTotal((syncData.syncedEmails ?? []).length);
+        }
+
         setSyncRuns(syncData.syncRuns ?? []);
+        if (syncData.syncRunsPagination) {
+          setRunsTotal(syncData.syncRunsPagination.total ?? 0);
+          setRunsPage(syncData.syncRunsPagination.page ?? 1);
+        } else {
+          setRunsTotal((syncData.syncRuns ?? []).length);
+        }
+
         if (syncData.env) setEnv(syncData.env);
-        if (syncData.aiUsage) setAiUsage(syncData.aiUsage);
+        if (syncData.aiUsage) {
+          setAiUsage(syncData.aiUsage);
+          syncLoadedAiUsage = true;
+        }
+        if (syncData.aiLogsPagination) {
+          setAiLogsTotal(syncData.aiLogsPagination.total ?? 0);
+          setAiLogsPage(syncData.aiLogsPagination.page ?? 1);
+        }
       }
 
       if (settingsRes.ok) {
@@ -271,7 +383,9 @@ export function SettingsTab({
         }
         if (settingsData.env) setEnv(settingsData.env);
         if (settingsData.cron) setCronActive(Boolean(settingsData.cron.active));
-        if (settingsData.aiUsage) setAiUsage(settingsData.aiUsage);
+        if (!syncLoadedAiUsage && settingsData.aiUsage) {
+          setAiUsage(settingsData.aiUsage);
+        }
       }
 
       if (totpRes.ok) {
@@ -283,6 +397,84 @@ export function SettingsTab({
       setLoadingSettings(false);
     }
   }, []);
+
+  async function fetchEmailsPage(nextPage: number, nextBank: BankCode | "all" = emailsBank) {
+    setLoadingEmailsPage(true);
+    try {
+      const sp = new URLSearchParams({
+        section: "emails",
+        page: String(nextPage),
+        pageSize: String(HISTORY_PAGE_SIZE),
+        bank: nextBank,
+      });
+      const res = await fetch(`/api/sync?${sp.toString()}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        items: SyncedEmailRecord[];
+        total: number;
+        page: number;
+      };
+      setSyncedEmails(data.items ?? []);
+      setEmailsTotal(data.total ?? 0);
+      setEmailsPage(data.page ?? nextPage);
+      setEmailsBank(nextBank);
+    } finally {
+      setLoadingEmailsPage(false);
+    }
+  }
+
+  async function fetchRunsPage(nextPage: number) {
+    setLoadingRunsPage(true);
+    try {
+      const sp = new URLSearchParams({
+        section: "runs",
+        page: String(nextPage),
+        pageSize: String(HISTORY_PAGE_SIZE),
+      });
+      const res = await fetch(`/api/sync?${sp.toString()}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        items: SyncRunRecord[];
+        total: number;
+        page: number;
+      };
+      setSyncRuns(data.items ?? []);
+      setRunsTotal(data.total ?? 0);
+      setRunsPage(data.page ?? nextPage);
+    } finally {
+      setLoadingRunsPage(false);
+    }
+  }
+
+  async function fetchAiLogsPage(
+    nextPage: number,
+    nextScene: "all" | "sync" | "chat" = aiLogsScene
+  ) {
+    setLoadingAiLogsPage(true);
+    try {
+      const sp = new URLSearchParams({
+        section: "aiLogs",
+        page: String(nextPage),
+        pageSize: String(HISTORY_PAGE_SIZE),
+        scene: nextScene,
+      });
+      const res = await fetch(`/api/sync?${sp.toString()}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        items: AiUsageLogRecord[];
+        total: number;
+        page: number;
+      };
+      setAiUsage((prev) =>
+        prev ? { ...prev, recentLogs: data.items ?? [] } : prev
+      );
+      setAiLogsTotal(data.total ?? 0);
+      setAiLogsPage(data.page ?? nextPage);
+      setAiLogsScene(nextScene);
+    } finally {
+      setLoadingAiLogsPage(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -711,15 +903,6 @@ export function SettingsTab({
   ).sort((a, b) => a - b);
 
   const showMobileLogsBody = syncing || logs.length > 0 || mobileLogsOpen;
-  const mobileSyncedEmails = syncedEmails.slice(
-    0,
-    showAllSyncedEmails ? 10 : 3
-  );
-  const mobileSyncRuns = syncRuns.slice(0, showAllSyncRuns ? 10 : 3);
-  const mobileAiLogs = (aiUsage?.recentLogs ?? []).slice(
-    0,
-    showAllAiLogs ? 10 : 3
-  );
 
   function scrollToSection(sectionId: string) {
     document
@@ -999,14 +1182,41 @@ export function SettingsTab({
           {/* Synced Emails & Run History */}
           <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
                 <CardTitle className="font-serif text-lg font-medium">
                   已同步账单邮件
                 </CardTitle>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { value: "all", label: "全部" },
+                      { value: "cmb", label: "招行" },
+                      { value: "abc", label: "农行" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={loadingEmailsPage}
+                      onClick={() => void fetchEmailsPage(1, opt.value)}
+                      className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                        emailsBank === opt.value
+                          ? "bg-foreground text-background"
+                          : "border border-border/80 bg-card text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </CardHeader>
               <CardContent>
                 {/* Mobile list */}
-                <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
+                <div
+                  className={`divide-y divide-border/70 rounded-xl border border-border bg-card transition-opacity md:hidden ${
+                    loadingEmailsPage ? "opacity-60" : ""
+                  }`}
+                >
                   {loadingHistory && syncedEmails.length === 0 ? (
                     Array.from({ length: 3 }).map((_, idx) => (
                       <div
@@ -1033,7 +1243,7 @@ export function SettingsTab({
                       </EmptyHeader>
                     </Empty>
                   ) : (
-                    mobileSyncedEmails.map((mail) => (
+                    syncedEmails.map((mail) => (
                       <div
                         key={mail.uid}
                         className="flex items-center justify-between gap-2 p-3 text-xs"
@@ -1077,22 +1287,13 @@ export function SettingsTab({
                     ))
                   )}
                 </div>
-                {syncedEmails.length > 3 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => setShowAllSyncedEmails((v) => !v)}
-                    className="mt-2 w-full rounded-full text-muted-foreground md:hidden"
-                  >
-                    {showAllSyncedEmails
-                      ? "收起"
-                      : `展开全部（共 ${Math.min(10, syncedEmails.length)} 条）`}
-                  </Button>
-                )}
 
                 {/* Desktop table */}
-                <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+                <div
+                  className={`hidden overflow-hidden rounded-xl border border-border bg-card transition-opacity md:block ${
+                    loadingEmailsPage ? "opacity-60" : ""
+                  }`}
+                >
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1136,7 +1337,7 @@ export function SettingsTab({
                           </TableCell>
                         </TableRow>
                       ) : (
-                        syncedEmails.slice(0, 10).map((mail) => (
+                        syncedEmails.map((mail) => (
                           <TableRow key={mail.uid}>
                             <TableCell className="text-xs font-medium">
                               <div className="flex items-center gap-1.5">
@@ -1178,6 +1379,14 @@ export function SettingsTab({
                     </TableBody>
                   </Table>
                 </div>
+
+                <TablePager
+                  page={emailsPage}
+                  pageSize={HISTORY_PAGE_SIZE}
+                  total={emailsTotal}
+                  loading={loadingEmailsPage}
+                  onPageChange={(p) => void fetchEmailsPage(p)}
+                />
               </CardContent>
             </Card>
 
@@ -1189,7 +1398,11 @@ export function SettingsTab({
               </CardHeader>
               <CardContent>
                 {/* Mobile list */}
-                <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
+                <div
+                  className={`divide-y divide-border/70 rounded-xl border border-border bg-card transition-opacity md:hidden ${
+                    loadingRunsPage ? "opacity-60" : ""
+                  }`}
+                >
                   {loadingHistory && syncRuns.length === 0 ? (
                     Array.from({ length: 3 }).map((_, idx) => (
                       <div
@@ -1218,7 +1431,7 @@ export function SettingsTab({
                       </EmptyHeader>
                     </Empty>
                   ) : (
-                    mobileSyncRuns.map((run) => {
+                    syncRuns.map((run) => {
                       const runTokens =
                         (run.input_tokens ?? 0) + (run.output_tokens ?? 0);
                       return (
@@ -1279,22 +1492,13 @@ export function SettingsTab({
                     })
                   )}
                 </div>
-                {syncRuns.length > 3 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => setShowAllSyncRuns((v) => !v)}
-                    className="mt-2 w-full rounded-full text-muted-foreground md:hidden"
-                  >
-                    {showAllSyncRuns
-                      ? "收起"
-                      : `展开全部（共 ${Math.min(10, syncRuns.length)} 条）`}
-                  </Button>
-                )}
 
                 {/* Desktop table */}
-                <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+                <div
+                  className={`hidden overflow-hidden rounded-xl border border-border bg-card transition-opacity md:block ${
+                    loadingRunsPage ? "opacity-60" : ""
+                  }`}
+                >
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1338,7 +1542,7 @@ export function SettingsTab({
                           </TableCell>
                         </TableRow>
                       ) : (
-                        syncRuns.slice(0, 10).map((run) => {
+                        syncRuns.map((run) => {
                           const runTokens =
                             (run.input_tokens ?? 0) + (run.output_tokens ?? 0);
                           return (
@@ -1399,6 +1603,14 @@ export function SettingsTab({
                     </TableBody>
                   </Table>
                 </div>
+
+                <TablePager
+                  page={runsPage}
+                  pageSize={HISTORY_PAGE_SIZE}
+                  total={runsTotal}
+                  loading={loadingRunsPage}
+                  onPageChange={(p) => void fetchRunsPage(p)}
+                />
               </CardContent>
             </Card>
           </div>
@@ -1622,13 +1834,40 @@ export function SettingsTab({
 
           {/* Recent AI usage logs */}
           <Card>
-            <CardHeader>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
               <CardTitle className="font-serif text-lg font-medium">
                 近期 AI 调用与 Token 明细
               </CardTitle>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { value: "all", label: "全部" },
+                    { value: "sync", label: "同步" },
+                    { value: "chat", label: "问答" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={loadingAiLogsPage}
+                    onClick={() => void fetchAiLogsPage(1, opt.value)}
+                    className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                      aiLogsScene === opt.value
+                        ? "bg-foreground text-background"
+                        : "border border-border/80 bg-card text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </CardHeader>
             <CardContent>
-              <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+              <div
+                className={`hidden overflow-hidden rounded-xl border border-border bg-card transition-opacity md:block ${
+                  loadingAiLogsPage ? "opacity-60" : ""
+                }`}
+              >
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -1657,7 +1896,7 @@ export function SettingsTab({
                         </TableCell>
                       </TableRow>
                     ) : (
-                      aiUsage.recentLogs.slice(0, 12).map((item) => (
+                      aiUsage.recentLogs.map((item) => (
                         <TableRow key={item.id}>
                           <TableCell className="text-xs">
                             <Badge
@@ -1696,7 +1935,11 @@ export function SettingsTab({
               </div>
 
               {/* Mobile list */}
-              <div className="divide-y divide-border/70 rounded-xl border border-border bg-card md:hidden">
+              <div
+                className={`divide-y divide-border/70 rounded-xl border border-border bg-card transition-opacity md:hidden ${
+                  loadingAiLogsPage ? "opacity-60" : ""
+                }`}
+              >
                 {!aiUsage || aiUsage.recentLogs.length === 0 ? (
                   <Empty className="border-0 py-6">
                     <EmptyHeader>
@@ -1707,7 +1950,7 @@ export function SettingsTab({
                     </EmptyHeader>
                   </Empty>
                 ) : (
-                  mobileAiLogs.map((item) => (
+                  aiUsage.recentLogs.map((item) => (
                     <div key={item.id} className="space-y-1.5 p-3 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
@@ -1744,19 +1987,14 @@ export function SettingsTab({
                   ))
                 )}
               </div>
-              {aiUsage && aiUsage.recentLogs.length > 3 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setShowAllAiLogs((v) => !v)}
-                  className="mt-2 w-full rounded-full text-muted-foreground md:hidden"
-                >
-                  {showAllAiLogs
-                    ? "收起"
-                    : `展开全部（共 ${Math.min(10, aiUsage.recentLogs.length)} 条）`}
-                </Button>
-              )}
+
+              <TablePager
+                page={aiLogsPage}
+                pageSize={HISTORY_PAGE_SIZE}
+                total={aiLogsTotal}
+                loading={loadingAiLogsPage}
+                onPageChange={(p) => void fetchAiLogsPage(p)}
+              />
             </CardContent>
           </Card>
         </div>

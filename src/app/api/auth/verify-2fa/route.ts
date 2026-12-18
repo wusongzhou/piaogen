@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
 
     resetFailures("verify-2fa", ip);
 
-    const maxAge = trustDevice ? 60 * 60 * 24 * 30 : 60 * 60 * 24 * 7;
+    const maxAge = trustDevice ? 60 * 60 * 24 * 180 : 60 * 60 * 24 * 7;
     const sessionToken = await createSessionToken(maxAge);
     const secureCookie =
       process.env.NODE_ENV === "production" &&

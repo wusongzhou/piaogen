@@ -284,7 +284,7 @@ export default function LoginPage() {
                     htmlFor="trust-device"
                     className="cursor-pointer text-xs text-[#3F372F]"
                   >
-                    信任此设备 30 天
+                    信任此设备 180 天
                   </Label>
                   <Switch
                     id="trust-device"

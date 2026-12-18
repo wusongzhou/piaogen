@@ -442,6 +442,50 @@ export function listSyncedEmails(limit = 50): SyncedEmailRecord[] {
     .all(limit) as SyncedEmailRecord[];
 }
 
+export function listSyncedEmailsPage(params?: {
+  page?: number;
+  pageSize?: number;
+  bank?: BankCode | "all" | null;
+}): {
+  items: SyncedEmailRecord[];
+  total: number;
+  page: number;
+  pageSize: number;
+} {
+  const db = getDb();
+  const page = Math.max(1, params?.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, params?.pageSize ?? 8));
+  const offset = (page - 1) * pageSize;
+
+  const whereClauses: string[] = [];
+  const args: unknown[] = [];
+  if (params?.bank === "cmb" || params?.bank === "abc") {
+    whereClauses.push("bank = ?");
+    args.push(params.bank);
+  }
+  const whereSql =
+    whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+  const countRow = db
+    .prepare(`SELECT COUNT(*) AS total FROM synced_emails ${whereSql}`)
+    .get(...args) as { total: number };
+
+  const items = db
+    .prepare(
+      `SELECT * FROM synced_emails ${whereSql}
+       ORDER BY COALESCE(statement_date, email_date, synced_at) DESC, uid DESC
+       LIMIT ? OFFSET ?`
+    )
+    .all(...args, pageSize, offset) as SyncedEmailRecord[];
+
+  return {
+    items,
+    total: countRow.total,
+    page,
+    pageSize,
+  };
+}
+
 export interface SaveTransactionInput {
   transDate: string;
   transTime?: string | null;
@@ -1205,6 +1249,43 @@ export function listSyncRuns(limit = 20): SyncRunRecord[] {
     .all(limit) as SyncRunRecord[];
 }
 
+export function listSyncRunsPage(params?: {
+  page?: number;
+  pageSize?: number;
+}): {
+  items: SyncRunRecord[];
+  total: number;
+  page: number;
+  pageSize: number;
+} {
+  const db = getDb();
+  const page = Math.max(1, params?.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, params?.pageSize ?? 8));
+  const offset = (page - 1) * pageSize;
+
+  const countRow = db
+    .prepare("SELECT COUNT(*) AS total FROM sync_runs")
+    .get() as { total: number };
+
+  const items = db
+    .prepare(
+      `SELECT id, trigger_type, status, emails_found, emails_synced, transactions_saved,
+              model, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
+              cost_usd, duration_ms, num_turns, NULL AS log, started_at, finished_at
+       FROM sync_runs
+       ORDER BY id DESC
+       LIMIT ? OFFSET ?`
+    )
+    .all(pageSize, offset) as SyncRunRecord[];
+
+  return {
+    items,
+    total: countRow.total,
+    page,
+    pageSize,
+  };
+}
+
 export function recordAiUsage(data: {
   scene: "sync" | "chat";
   usage: AiUsageStats;
@@ -1274,9 +1355,12 @@ export function getAiUsageOverview(recentLimit = 20): AiUsageOverview {
     )
     .get() as { model: string } | undefined;
 
-  const recentLogs = db
-    .prepare("SELECT * FROM ai_usage_logs ORDER BY id DESC LIMIT ?")
-    .all(recentLimit) as AiUsageLogRecord[];
+  const recentLogs =
+    recentLimit > 0
+      ? (db
+          .prepare("SELECT * FROM ai_usage_logs ORDER BY id DESC LIMIT ?")
+          .all(recentLimit) as AiUsageLogRecord[])
+      : [];
 
   return {
     totals: {
@@ -1293,6 +1377,50 @@ export function getAiUsageOverview(recentLimit = 20): AiUsageOverview {
     lastSyncModel: lastSyncRow?.model ?? null,
     lastChatModel: lastChatRow?.model ?? null,
     recentLogs,
+  };
+}
+
+export function listAiUsageLogsPage(params?: {
+  page?: number;
+  pageSize?: number;
+  scene?: "all" | "sync" | "chat" | null;
+}): {
+  items: AiUsageLogRecord[];
+  total: number;
+  page: number;
+  pageSize: number;
+} {
+  const db = getDb();
+  const page = Math.max(1, params?.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, params?.pageSize ?? 8));
+  const offset = (page - 1) * pageSize;
+
+  const whereClauses: string[] = [];
+  const args: unknown[] = [];
+  if (params?.scene === "sync" || params?.scene === "chat") {
+    whereClauses.push("scene = ?");
+    args.push(params.scene);
+  }
+  const whereSql =
+    whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+  const countRow = db
+    .prepare(`SELECT COUNT(*) AS total FROM ai_usage_logs ${whereSql}`)
+    .get(...args) as { total: number };
+
+  const items = db
+    .prepare(
+      `SELECT * FROM ai_usage_logs ${whereSql}
+       ORDER BY id DESC
+       LIMIT ? OFFSET ?`
+    )
+    .all(...args, pageSize, offset) as AiUsageLogRecord[];
+
+  return {
+    items,
+    total: countRow.total,
+    page,
+    pageSize,
   };
 }
 
