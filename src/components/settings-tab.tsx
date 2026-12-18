@@ -82,14 +82,15 @@ import {
 } from "@/components/motion-primitives";
 import { PageHeader } from "@/components/page-header";
 import { formatChinaDateTime } from "@/lib/time";
-import type {
-  AiUsageOverview,
-  AppSettings,
-  CodebuddyModelOption,
-  EnvReadiness,
-  SyncRunRecord,
-  SyncStreamEvent,
-  SyncedEmailRecord,
+import {
+  BANK_SHORT_LABELS,
+  type AiUsageOverview,
+  type AppSettings,
+  type CodebuddyModelOption,
+  type EnvReadiness,
+  type SyncRunRecord,
+  type SyncStreamEvent,
+  type SyncedEmailRecord,
 } from "@/lib/types";
 
 interface SettingsTabProps {
@@ -200,6 +201,11 @@ export function SettingsTab({
     default_sync_days: "30",
     mail_sender: "ccsvc@message.cmbchina.com",
     mail_subject: "每日信用管家",
+    cmb_enabled: "true",
+    abc_enabled: "true",
+    abc_mail_sender: "e-statement@creditcard.abchina.com.cn",
+    abc_mail_subject: "金穗信用卡电子对账单",
+    abc_sync_days: "45",
     sync_model: "",
     chat_model: "",
   });
@@ -400,9 +406,25 @@ export function SettingsTab({
       const res = await fetch("/api/imap/test", { method: "POST" });
       const data = await res.json();
       if (data.ok) {
+        const sourceSummary = Array.isArray(data.sources)
+          ? (
+              data.sources as Array<{
+                label: string;
+                enabled: boolean;
+                matchingCount: number;
+              }>
+            )
+              .filter((s) => s.enabled)
+              .map((s) => `${s.label} ${s.matchingCount} 封`)
+              .join(" · ")
+          : "";
         setImapTestResult({
           ok: true,
-          message: `连接成功（${data.emailMasked ?? "QQ邮箱"}），收件箱共 ${data.totalInbox} 封，近30天匹配《每日信用管家》${data.matchingCount} 封${
+          message: `连接成功（${data.emailMasked ?? "QQ邮箱"}），收件箱共 ${data.totalInbox} 封${
+            sourceSummary
+              ? `，匹配：${sourceSummary}`
+              : `，匹配账单 ${data.matchingCount} 封`
+          }${
             data.latestDate
               ? `，最新一封于 ${formatChinaDateTime(data.latestDate) || data.latestDate.slice(0, 10)}`
               : ""
@@ -516,14 +538,25 @@ export function SettingsTab({
   }
 
   async function handleSaveMailSettings() {
+    const parsedAbcDays = Number(settings.abc_sync_days.trim());
+    if (!Number.isInteger(parsedAbcDays) || parsedAbcDays < 1 || parsedAbcDays > 365) {
+      toast.error("农行月账单回溯天数必须为 1 到 365 之间的整数");
+      return;
+    }
+
     setSavingMail(true);
     try {
       const res = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          cmb_enabled: settings.cmb_enabled,
           mail_sender: settings.mail_sender.trim(),
           mail_subject: settings.mail_subject.trim(),
+          abc_enabled: settings.abc_enabled,
+          abc_mail_sender: settings.abc_mail_sender.trim(),
+          abc_mail_subject: settings.abc_mail_subject.trim(),
+          abc_sync_days: String(parsedAbcDays),
         }),
       });
       const data = await res.json();
@@ -532,7 +565,7 @@ export function SettingsTab({
         return;
       }
       if (data.settings) setSettings(data.settings);
-      toast.success("邮件匹配规则已保存");
+      toast.success("多银行邮件匹配规则已保存");
     } catch {
       toast.error("保存请求失败，请检查网络连接");
     } finally {
@@ -1006,10 +1039,16 @@ export function SettingsTab({
                         className="flex items-center justify-between gap-2 p-3 text-xs"
                       >
                         <div>
-                          <div className="font-medium">
-                            {mail.statement_date ??
-                              mail.email_date?.slice(0, 10) ??
-                              "--"}
+                          <div className="flex items-center gap-1.5 font-medium">
+                            <span>
+                              {mail.statement_date ??
+                                mail.email_date?.slice(0, 10) ??
+                                "--"}
+                            </span>
+                            <Badge variant="outline" size="sm" className="text-[10px]">
+                              {BANK_SHORT_LABELS[mail.bank] ?? "招行"} ·{" "}
+                              {mail.statement_type === "monthly" ? "月" : "日"}
+                            </Badge>
                           </div>
                           {mail.email_date && (
                             <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
@@ -1020,7 +1059,7 @@ export function SettingsTab({
                             </div>
                           )}
                           <div className="mt-0.5 text-muted-foreground">
-                            可用额度：
+                            {mail.bank === "abc" ? "授信额度：" : "可用额度："}
                             {mail.available_credit !== null
                               ? `¥${mail.available_credit.toLocaleString("zh-CN", {
                                   minimumFractionDigits: 2,
@@ -1100,10 +1139,16 @@ export function SettingsTab({
                         syncedEmails.slice(0, 10).map((mail) => (
                           <TableRow key={mail.uid}>
                             <TableCell className="text-xs font-medium">
-                              <div>
-                                {mail.statement_date ??
-                                  mail.email_date?.slice(0, 10) ??
-                                  "--"}
+                              <div className="flex items-center gap-1.5">
+                                <span>
+                                  {mail.statement_date ??
+                                    mail.email_date?.slice(0, 10) ??
+                                    "--"}
+                                </span>
+                                <Badge variant="outline" size="sm" className="text-[10px]">
+                                  {BANK_SHORT_LABELS[mail.bank] ?? "招行"} ·{" "}
+                                  {mail.statement_type === "monthly" ? "月" : "日"}
+                                </Badge>
                               </div>
                               {mail.email_date && (
                                 <div className="text-[11px] font-normal text-muted-foreground tabular-nums">
@@ -1830,34 +1875,136 @@ export function SettingsTab({
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="mail-sender">发件人地址匹配</Label>
-                <Input
-                  id="mail-sender"
-                  value={settings.mail_sender}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      mail_sender: e.target.value,
-                    }))
-                  }
-                  placeholder="ccsvc@message.cmbchina.com"
-                />
+              <div className="space-y-3 rounded-xl border border-border/60 bg-secondary/35 p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium">招商银行</span>
+                    <Badge variant="outline" size="sm" className="text-[10px]">
+                      每日账单
+                    </Badge>
+                  </div>
+                  <Switch
+                    checked={settings.cmb_enabled !== "false"}
+                    onCheckedChange={(checked) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        cmb_enabled: checked ? "true" : "false",
+                      }))
+                    }
+                  />
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mail-sender" className="text-xs">
+                      发件人地址
+                    </Label>
+                    <Input
+                      id="mail-sender"
+                      value={settings.mail_sender}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          mail_sender: e.target.value,
+                        }))
+                      }
+                      placeholder="ccsvc@message.cmbchina.com"
+                      className="text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mail-subject" className="text-xs">
+                      主题关键词
+                    </Label>
+                    <Input
+                      id="mail-subject"
+                      value={settings.mail_subject}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          mail_subject: e.target.value,
+                        }))
+                      }
+                      placeholder="每日信用管家"
+                      className="text-xs"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="mail-subject">邮件主题关键词</Label>
-                <Input
-                  id="mail-subject"
-                  value={settings.mail_subject}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      mail_subject: e.target.value,
-                    }))
-                  }
-                  placeholder="每日信用管家"
-                />
+              <div className="space-y-3 rounded-xl border border-border/60 bg-secondary/35 p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium">农业银行</span>
+                    <Badge variant="outline" size="sm" className="text-[10px]">
+                      月度电子账单
+                    </Badge>
+                  </div>
+                  <Switch
+                    checked={settings.abc_enabled !== "false"}
+                    onCheckedChange={(checked) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        abc_enabled: checked ? "true" : "false",
+                      }))
+                    }
+                  />
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="abc-mail-sender" className="text-xs">
+                      发件人地址
+                    </Label>
+                    <Input
+                      id="abc-mail-sender"
+                      value={settings.abc_mail_sender}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          abc_mail_sender: e.target.value,
+                        }))
+                      }
+                      placeholder="e-statement@creditcard.abchina.com.cn"
+                      className="text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="abc-mail-subject" className="text-xs">
+                      主题关键词
+                    </Label>
+                    <Input
+                      id="abc-mail-subject"
+                      value={settings.abc_mail_subject}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          abc_mail_subject: e.target.value,
+                        }))
+                      }
+                      placeholder="金穗信用卡电子对账单"
+                      className="text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="abc-sync-days" className="text-xs">
+                    月账单最低回溯天数
+                  </Label>
+                  <Input
+                    id="abc-sync-days"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={365}
+                    value={settings.abc_sync_days}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        abc_sync_days: e.target.value,
+                      }))
+                    }
+                    className="text-xs"
+                  />
+                </div>
               </div>
 
               <Separator />

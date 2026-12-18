@@ -8,15 +8,20 @@ import type {
   AiUsageOverview,
   AiUsageStats,
   AppSettings,
+  BankCode,
+  BankSnapshots,
   DashboardStats,
+  FxSource,
   PetDewormingRecord,
   PetDewormingSummary,
   PetDewormingTrackStatus,
   PetDewormingType,
+  StatementType,
   SyncedEmailRecord,
   SyncRunRecord,
   TransactionRecord,
 } from "@/lib/types";
+import { BANK_SHORT_LABELS } from "@/lib/types";
 
 declare global {
   var __cmbSqliteDb: Database.Database | undefined;
@@ -28,6 +33,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   default_sync_days: "30",
   mail_sender: "ccsvc@message.cmbchina.com",
   mail_subject: "每日信用管家",
+  cmb_enabled: "true",
+  abc_enabled: "true",
+  abc_mail_sender: "e-statement@creditcard.abchina.com.cn",
+  abc_mail_subject: "金穗信用卡电子对账单",
+  abc_sync_days: "45",
   sync_model: "",
   chat_model: "",
 };
@@ -170,7 +180,75 @@ function initSchema(db: Database.Database): void {
   });
   seedTx();
 
+  ensureMultiBankSchema(db);
   normalizeLegacyUtcEmailDates(db);
+}
+
+let multiBankSchemaEnsured = false;
+
+function ensureMultiBankSchema(db: Database.Database): void {
+  if (multiBankSchemaEnsured) return;
+
+  const emailCols = new Set(
+    (
+      db.prepare("PRAGMA table_info(synced_emails)").all() as Array<{
+        name: string;
+      }>
+    ).map((c) => c.name)
+  );
+  const emailMigrations: Array<[string, string]> = [
+    ["bank", "TEXT NOT NULL DEFAULT 'cmb'"],
+    ["statement_type", "TEXT NOT NULL DEFAULT 'daily'"],
+  ];
+  for (const [col, colDef] of emailMigrations) {
+    if (!emailCols.has(col)) {
+      db.exec(`ALTER TABLE synced_emails ADD COLUMN ${col} ${colDef}`);
+    }
+  }
+
+  const txCols = new Set(
+    (
+      db.prepare("PRAGMA table_info(transactions)").all() as Array<{
+        name: string;
+      }>
+    ).map((c) => c.name)
+  );
+  const txMigrations: Array<[string, string]> = [
+    ["bank", "TEXT NOT NULL DEFAULT 'cmb'"],
+    ["original_currency", "TEXT"],
+    ["original_amount", "REAL"],
+    ["exchange_rate", "REAL"],
+    ["fx_source", "TEXT"],
+  ];
+  for (const [col, colDef] of txMigrations) {
+    if (!txCols.has(col)) {
+      db.exec(`ALTER TABLE transactions ADD COLUMN ${col} ${colDef}`);
+    }
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_tx_bank ON transactions(bank);
+    CREATE TABLE IF NOT EXISTS fx_rates (
+      currency TEXT NOT NULL,
+      rate_date TEXT NOT NULL,
+      rate REAL NOT NULL,
+      source TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now', '+8 hours')),
+      PRIMARY KEY (currency, rate_date)
+    );
+  `);
+
+  const insertSetting = db.prepare(
+    `INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)`
+  );
+  const seedTx = db.transaction(() => {
+    for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+      insertSetting.run(k, v);
+    }
+  });
+  seedTx();
+
+  multiBankSchemaEnsured = true;
 }
 
 /**
@@ -203,6 +281,8 @@ export function getDb(): Database.Database {
     const db = new Database(dbPath);
     initSchema(db);
     globalThis.__cmbSqliteDb = db;
+  } else {
+    ensureMultiBankSchema(globalThis.__cmbSqliteDb);
   }
   return globalThis.__cmbSqliteDb;
 }
@@ -223,6 +303,11 @@ export function getSettings(): AppSettings {
     default_sync_days: map.get("default_sync_days") ?? DEFAULT_SETTINGS.default_sync_days,
     mail_sender: map.get("mail_sender") ?? DEFAULT_SETTINGS.mail_sender,
     mail_subject: map.get("mail_subject") ?? DEFAULT_SETTINGS.mail_subject,
+    cmb_enabled: map.get("cmb_enabled") ?? DEFAULT_SETTINGS.cmb_enabled,
+    abc_enabled: map.get("abc_enabled") ?? DEFAULT_SETTINGS.abc_enabled,
+    abc_mail_sender: map.get("abc_mail_sender") ?? DEFAULT_SETTINGS.abc_mail_sender,
+    abc_mail_subject: map.get("abc_mail_subject") ?? DEFAULT_SETTINGS.abc_mail_subject,
+    abc_sync_days: map.get("abc_sync_days") ?? DEFAULT_SETTINGS.abc_sync_days,
     sync_model: map.get("sync_model") ?? DEFAULT_SETTINGS.sync_model,
     chat_model: map.get("chat_model") ?? DEFAULT_SETTINGS.chat_model,
   };
@@ -271,6 +356,70 @@ export function deleteRawSetting(key: string): void {
   getDb().prepare("DELETE FROM app_settings WHERE key = ?").run(key);
 }
 
+export function getCachedFxRate(
+  currency: string,
+  rateDate: string
+): { rate: number; source: string } | null {
+  const row = getDb()
+    .prepare(
+      "SELECT rate, source FROM fx_rates WHERE currency = ? AND rate_date = ?"
+    )
+    .get(currency.toUpperCase(), rateDate) as
+    | { rate: number; source: string }
+    | undefined;
+  return row ?? null;
+}
+
+export function saveCachedFxRate(
+  currency: string,
+  rateDate: string,
+  rate: number,
+  source: string
+): void {
+  getDb()
+    .prepare(
+      `INSERT INTO fx_rates (currency, rate_date, rate, source)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(currency, rate_date) DO UPDATE SET
+         rate = excluded.rate,
+         source = excluded.source`
+    )
+    .run(currency.toUpperCase(), rateDate, rate, source);
+}
+
+export function isCreditTransaction(transType: string, amount: number): boolean {
+  return (
+    transType.includes("退") ||
+    transType.includes("冲正") ||
+    transType.includes("返现") ||
+    amount < 0
+  );
+}
+
+const REPAYMENT_KEYWORDS = [
+  "自动还款",
+  "约定还款",
+  "购汇还款",
+  "掌银还款",
+  "本期还款",
+  "还款存入",
+  "支付宝还款",
+  "微信还款",
+  "转账还款",
+  "网银还款",
+] as const;
+
+export function isRepaymentTransaction(
+  transType: string,
+  merchant?: string,
+  rawDescription?: string | null
+): boolean {
+  if (transType.includes("还款")) return true;
+  if (transType.includes("退") || transType.includes("返现")) return false;
+  const combined = `${merchant ?? ""} ${rawDescription ?? ""}`;
+  return REPAYMENT_KEYWORDS.some((kw) => combined.includes(kw));
+}
+
 export function isEmailSynced(uid: number): boolean {
   const row = getDb()
     .prepare("SELECT uid FROM synced_emails WHERE uid = ? AND status = 'success'")
@@ -298,6 +447,10 @@ export interface SaveTransactionInput {
   transTime?: string | null;
   currency?: string;
   amount: number;
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  exchangeRate?: number | null;
+  fxSource?: FxSource | null;
   cardLast4?: string | null;
   transType?: string;
   channel?: string | null;
@@ -309,6 +462,8 @@ export interface SaveTransactionInput {
 
 export interface SaveDailyBillReportInput {
   emailUid: number;
+  bank?: BankCode;
+  statementType?: StatementType;
   messageId?: string | null;
   subject?: string | null;
   emailDate?: string | null;
@@ -318,17 +473,77 @@ export interface SaveDailyBillReportInput {
   transactions: SaveTransactionInput[];
 }
 
-function buildDedupeKey(emailUid: number, tx: SaveTransactionInput): string {
-  const raw = [
-    String(emailUid),
+function buildDedupeTupleBase(bank: BankCode, tx: SaveTransactionInput): string {
+  const effectiveCurrency = (
+    tx.originalCurrency ??
+    tx.currency ??
+    "CNY"
+  )
+    .trim()
+    .toUpperCase();
+  const effectiveAmount = Number(tx.originalAmount ?? tx.amount).toFixed(2);
+  return [
+    bank === "cmb" ? "" : bank,
     tx.transDate.trim(),
     (tx.transTime ?? "").trim(),
-    (tx.currency ?? "CNY").trim().toUpperCase(),
-    Number(tx.amount).toFixed(2),
+    effectiveCurrency,
+    effectiveAmount,
     (tx.cardLast4 ?? "").trim(),
     (tx.rawDescription ?? tx.merchant).trim(),
   ].join("|");
-  return crypto.createHash("sha256").update(raw).digest("hex");
+}
+
+function buildDedupeKey(
+  emailUid: number,
+  bank: BankCode,
+  tx: SaveTransactionInput,
+  occurrenceIndex: number
+): string {
+  if (bank === "cmb" && occurrenceIndex === 1 && !tx.originalCurrency) {
+    const legacyRaw = [
+      String(emailUid),
+      tx.transDate.trim(),
+      (tx.transTime ?? "").trim(),
+      (tx.currency ?? "CNY").trim().toUpperCase(),
+      Number(tx.amount).toFixed(2),
+      (tx.cardLast4 ?? "").trim(),
+      (tx.rawDescription ?? tx.merchant).trim(),
+    ].join("|");
+    return crypto.createHash("sha256").update(legacyRaw).digest("hex");
+  }
+
+  const effectiveCurrency = (
+    tx.originalCurrency ??
+    tx.currency ??
+    "CNY"
+  )
+    .trim()
+    .toUpperCase();
+  const effectiveAmount = Number(tx.originalAmount ?? tx.amount).toFixed(2);
+  const parts =
+    bank === "cmb"
+      ? [
+          String(emailUid),
+          tx.transDate.trim(),
+          (tx.transTime ?? "").trim(),
+          effectiveCurrency,
+          effectiveAmount,
+          (tx.cardLast4 ?? "").trim(),
+          (tx.rawDescription ?? tx.merchant).trim(),
+          `#${occurrenceIndex}`,
+        ]
+      : [
+          bank,
+          String(emailUid),
+          tx.transDate.trim(),
+          (tx.transTime ?? "").trim(),
+          effectiveCurrency,
+          effectiveAmount,
+          (tx.cardLast4 ?? "").trim(),
+          (tx.rawDescription ?? tx.merchant).trim(),
+          `#${occurrenceIndex}`,
+        ];
+  return crypto.createHash("sha256").update(parts.join("|")).digest("hex");
 }
 
 export function saveDailyBillReport(input: SaveDailyBillReportInput): {
@@ -337,14 +552,28 @@ export function saveDailyBillReport(input: SaveDailyBillReportInput): {
 } {
   const db = getDb();
   const isDemoInt = 0;
+  const bank: BankCode = input.bank ?? "cmb";
+  const statementType: StatementType =
+    input.statementType ?? (bank === "abc" ? "monthly" : "daily");
+
+  const validTransactions = input.transactions.filter(
+    (item) =>
+      !isRepaymentTransaction(
+        item.transType ?? "消费",
+        item.merchant,
+        item.rawDescription
+      )
+  );
 
   const upsertEmail = db.prepare(`
     INSERT INTO synced_emails (
-      uid, message_id, subject, email_date, statement_date,
+      uid, message_id, bank, statement_type, subject, email_date, statement_date,
       available_credit, points_balance, tx_count, status, error_message, is_demo, synced_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'success', NULL, ?, datetime('now', '+8 hours'))
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', NULL, ?, datetime('now', '+8 hours'))
     ON CONFLICT(uid) DO UPDATE SET
       message_id = COALESCE(excluded.message_id, synced_emails.message_id),
+      bank = excluded.bank,
+      statement_type = excluded.statement_type,
       subject = COALESCE(excluded.subject, synced_emails.subject),
       email_date = COALESCE(excluded.email_date, synced_emails.email_date),
       statement_date = COALESCE(excluded.statement_date, synced_emails.statement_date),
@@ -359,36 +588,59 @@ export function saveDailyBillReport(input: SaveDailyBillReportInput): {
 
   const insertTx = db.prepare(`
     INSERT OR IGNORE INTO transactions (
-      email_uid, dedupe_key, trans_date, trans_time, currency, amount,
+      email_uid, dedupe_key, bank, trans_date, trans_time, currency, amount,
+      original_currency, original_amount, exchange_rate, fx_source,
       card_last4, trans_type, channel, merchant, category, raw_description, note, is_demo
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   let insertedCount = 0;
   let skippedCount = 0;
+  const occurrenceCounts = new Map<string, number>();
 
   const runTx = db.transaction(() => {
     upsertEmail.run(
       input.emailUid,
       input.messageId ?? null,
-      input.subject ?? "每日信用管家",
+      bank,
+      statementType,
+      input.subject ?? (bank === "abc" ? "中国农业银行金穗信用卡电子对账单" : "每日信用管家"),
       input.emailDate ? formatChinaIso(input.emailDate) : null,
       input.statementDate ?? null,
       input.availableCredit ?? null,
       input.pointsBalance ?? null,
-      input.transactions.length,
+      validTransactions.length,
       isDemoInt
     );
 
-    for (const item of input.transactions) {
-      const dedupeKey = buildDedupeKey(input.emailUid, item);
+    for (const item of validTransactions) {
+      const tupleKey = buildDedupeTupleBase(bank, item);
+      const nextOccurrence = (occurrenceCounts.get(tupleKey) ?? 0) + 1;
+      occurrenceCounts.set(tupleKey, nextOccurrence);
+
+      const dedupeKey = buildDedupeKey(input.emailUid, bank, item, nextOccurrence);
+      const normalizedOrigCurrency = item.originalCurrency
+        ? item.originalCurrency.trim().toUpperCase()
+        : null;
+      const isForeign =
+        Boolean(normalizedOrigCurrency) && normalizedOrigCurrency !== "CNY";
+
       const res = insertTx.run(
         input.emailUid,
         dedupeKey,
+        bank,
         item.transDate.trim(),
         item.transTime ?? null,
-        (item.currency ?? "CNY").toUpperCase(),
-        Math.round(Number(item.amount) * 100) / 100,
+        "CNY",
+        Math.round(Math.abs(Number(item.amount)) * 100) / 100,
+        isForeign ? normalizedOrigCurrency : null,
+        isForeign && item.originalAmount != null
+          ? Math.round(Math.abs(Number(item.originalAmount)) * 100) / 100
+          : null,
+        isForeign && item.exchangeRate != null
+          ? Math.round(Number(item.exchangeRate) * 10000) / 10000
+          : null,
+        isForeign ? item.fxSource ?? "estimated" : null,
         item.cardLast4 ?? null,
         item.transType ?? "消费",
         item.channel ?? "直接消费",
@@ -432,10 +684,54 @@ function buildDateRange(startDate: string, endDate: string): string[] {
   return dates;
 }
 
+function getLatestBankEmailSnapshot(
+  db: Database.Database,
+  bank: BankCode
+): {
+  statement_date: string | null;
+  email_date: string | null;
+  available_credit: number | null;
+  points_balance: number | null;
+  syncedEmails: number;
+} {
+  const latestEmail = db
+    .prepare(
+      `SELECT statement_date, email_date, available_credit, points_balance
+       FROM synced_emails
+       WHERE status = 'success' AND bank = ? AND (available_credit IS NOT NULL OR points_balance IS NOT NULL)
+       ORDER BY COALESCE(statement_date, email_date, synced_at) DESC, uid DESC
+       LIMIT 1`
+    )
+    .get(bank) as
+    | {
+        statement_date: string | null;
+        email_date: string | null;
+        available_credit: number | null;
+        points_balance: number | null;
+      }
+    | undefined;
+
+  const countRow = db
+    .prepare(
+      "SELECT COUNT(*) AS cnt FROM synced_emails WHERE status = 'success' AND bank = ?"
+    )
+    .get(bank) as { cnt: number };
+
+  return {
+    statement_date:
+      latestEmail?.statement_date ?? latestEmail?.email_date?.slice(0, 10) ?? null,
+    email_date: latestEmail?.email_date ?? null,
+    available_credit: latestEmail?.available_credit ?? null,
+    points_balance: latestEmail?.points_balance ?? null,
+    syncedEmails: countRow.cnt,
+  };
+}
+
 export function getDashboardStats(params?: {
   startDate?: string | null;
   endDate?: string | null;
   days?: number | null;
+  bank?: BankCode | "all" | null;
 }): DashboardStats {
   const db = getDb();
   const today = getChinaTodayStr();
@@ -443,13 +739,15 @@ export function getDashboardStats(params?: {
   let startDate = params?.startDate ?? null;
   let endDate = params?.endDate ?? null;
   const days = params?.days ?? null;
+  const bankFilter: BankCode | "all" =
+    params?.bank === "cmb" || params?.bank === "abc" ? params.bank : "all";
 
   if (days && days > 0 && !startDate && !endDate) {
     endDate = today;
     startDate = shiftDateStr(today, -(days - 1));
   }
 
-  const whereClauses: string[] = [];
+  const whereClauses: string[] = ["trans_type NOT LIKE '%还款%'"];
   const queryParams: unknown[] = [];
   if (startDate) {
     whereClauses.push("trans_date >= ?");
@@ -458,6 +756,10 @@ export function getDashboardStats(params?: {
   if (endDate) {
     whereClauses.push("trans_date <= ?");
     queryParams.push(endDate);
+  }
+  if (bankFilter !== "all") {
+    whereClauses.push("bank = ?");
+    queryParams.push(bankFilter);
   }
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
@@ -469,17 +771,22 @@ export function getDashboardStats(params?: {
 
   let totalSpent = 0;
   let refundAmount = 0;
+  let effectiveTxCount = 0;
   const activeDaySet = new Set<string>();
   const dailyMap = new Map<string, { amount: number; count: number }>();
   const categoryMap = new Map<string, { amount: number; count: number }>();
   const channelMap = new Map<string, { amount: number; count: number }>();
   const cardMap = new Map<string, { amount: number; count: number }>();
+  const visibleRows: TransactionRecord[] = [];
 
   for (const tx of rows) {
-    const isRefund =
-      tx.trans_type.includes("退") ||
-      tx.trans_type.includes("冲正") ||
-      tx.amount < 0;
+    if (isRepaymentTransaction(tx.trans_type, tx.merchant, tx.raw_description)) {
+      continue;
+    }
+    visibleRows.push(tx);
+    effectiveTxCount += 1;
+
+    const isRefund = isCreditTransaction(tx.trans_type, tx.amount);
     const absAmount = Math.abs(tx.amount);
 
     if (isRefund) {
@@ -507,7 +814,10 @@ export function getDashboardStats(params?: {
     chEntry.count += 1;
     channelMap.set(ch, chEntry);
 
-    const card = tx.card_last4 ? `尾号${tx.card_last4}` : "未标注";
+    const bankShort = BANK_SHORT_LABELS[tx.bank] ?? "招行";
+    const card = tx.card_last4
+      ? `${bankShort} · 尾号${tx.card_last4}`
+      : `${bankShort} · 未标注`;
     const cardEntry = cardMap.get(card) ?? { amount: 0, count: 0 };
     cardEntry.amount += absAmount;
     cardEntry.count += 1;
@@ -571,70 +881,84 @@ export function getDashboardStats(params?: {
     }))
     .sort((a, b) => b.amount - a.amount);
 
-  const latestEmail = db
-    .prepare(
-      `SELECT statement_date, email_date, available_credit, points_balance
-       FROM synced_emails
-       WHERE status = 'success' AND (available_credit IS NOT NULL OR points_balance IS NOT NULL)
-       ORDER BY COALESCE(statement_date, email_date, synced_at) DESC, uid DESC
-       LIMIT 1`
-    )
-    .get() as
-    | {
-        statement_date: string | null;
-        email_date: string | null;
-        available_credit: number | null;
-        points_balance: number | null;
-      }
-    | undefined;
+  const cmbSnap = getLatestBankEmailSnapshot(db, "cmb");
+  const abcSnap = getLatestBankEmailSnapshot(db, "abc");
 
-  const emailCountRow = db
-    .prepare("SELECT COUNT(*) AS cnt FROM synced_emails WHERE status = 'success'")
-    .get() as { cnt: number };
+  const bankSnapshots: BankSnapshots = {
+    cmb: {
+      availableCredit: cmbSnap.available_credit,
+      pointsBalance: cmbSnap.points_balance,
+      latestStatementDate: cmbSnap.statement_date,
+      syncedEmails: cmbSnap.syncedEmails,
+    },
+    abc: {
+      creditLimit: abcSnap.available_credit,
+      pointsBalance: abcSnap.points_balance,
+      latestStatementDate: abcSnap.statement_date,
+      syncedEmails: abcSnap.syncedEmails,
+    },
+  };
 
+  const creditBank: BankCode = bankFilter === "abc" ? "abc" : "cmb";
   const creditRows = db
     .prepare(
       `SELECT COALESCE(statement_date, substr(email_date, 1, 10)) AS date,
               available_credit AS availableCredit,
               points_balance AS pointsBalance
        FROM synced_emails
-       WHERE status = 'success' AND (available_credit IS NOT NULL OR points_balance IS NOT NULL)
+       WHERE status = 'success' AND bank = ? AND (available_credit IS NOT NULL OR points_balance IS NOT NULL)
        ORDER BY date ASC
        LIMIT 60`
     )
-    .all() as Array<{
+    .all(creditBank) as Array<{
     date: string;
     availableCredit: number | null;
     pointsBalance: number | null;
   }>;
 
+  const activeSnapshot = bankFilter === "abc" ? abcSnap : cmbSnap;
+  const totalSyncedEmails =
+    bankFilter === "cmb"
+      ? cmbSnap.syncedEmails
+      : bankFilter === "abc"
+        ? abcSnap.syncedEmails
+        : cmbSnap.syncedEmails + abcSnap.syncedEmails;
+
+  const allLatestDate =
+    [cmbSnap.statement_date, abcSnap.statement_date]
+      .filter((d): d is string => Boolean(d))
+      .sort()
+      .at(-1) ?? null;
+
   return {
-    range: { startDate, endDate, days },
+    range: { startDate, endDate, days, bank: bankFilter },
     kpis: {
       totalSpent,
       refundAmount,
       netSpent,
-      txCount: rows.length,
+      txCount: effectiveTxCount,
       dailyAvg,
       activeDays: activeDaySet.size,
-      availableCredit: latestEmail?.available_credit ?? null,
-      pointsBalance: latestEmail?.points_balance ?? null,
+      availableCredit: activeSnapshot.available_credit,
+      pointsBalance: activeSnapshot.points_balance,
       latestStatementDate:
-        latestEmail?.statement_date ?? latestEmail?.email_date?.slice(0, 10) ?? null,
-      totalSyncedEmails: emailCountRow.cnt,
+        bankFilter === "all" ? allLatestDate : activeSnapshot.statement_date,
+      totalSyncedEmails,
     },
+    bankSnapshots,
     dailySeries,
     categoryBreakdown,
     channelBreakdown,
     cardBreakdown,
     creditHistory: creditRows,
-    recentTransactions: rows.slice(0, 8),
+    recentTransactions: visibleRows.slice(0, 8),
   };
 }
 
 export interface TransactionFilterParams {
   startDate?: string | null;
   endDate?: string | null;
+  bank?: BankCode | "all" | null;
   category?: string | null;
   channel?: string | null;
   cardLast4?: string | null;
@@ -652,13 +976,14 @@ export function listTransactions(params: TransactionFilterParams): {
   page: number;
   pageSize: number;
   filters: {
+    banks: BankCode[];
     categories: string[];
     channels: string[];
     cards: string[];
   };
 } {
   const db = getDb();
-  const where: string[] = [];
+  const where: string[] = ["trans_type NOT LIKE '%还款%'"];
   const args: unknown[] = [];
 
   if (params.startDate) {
@@ -668,6 +993,10 @@ export function listTransactions(params: TransactionFilterParams): {
   if (params.endDate) {
     where.push("trans_date <= ?");
     args.push(params.endDate);
+  }
+  if (params.bank === "cmb" || params.bank === "abc") {
+    where.push("bank = ?");
+    args.push(params.bank);
   }
   if (params.category && params.category !== "all") {
     where.push("category = ?");
@@ -701,7 +1030,8 @@ export function listTransactions(params: TransactionFilterParams): {
 
   const aggRow = db
     .prepare(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN trans_type LIKE '%退%' OR amount < 0 THEN -ABS(amount) ELSE amount END), 0) AS totalAmount
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN trans_type LIKE '%退%' OR trans_type LIKE '%返现%' OR trans_type LIKE '%冲正%' OR amount < 0 THEN -ABS(amount) ELSE amount END), 0) AS totalAmount
        FROM transactions ${whereSql}`
     )
     .get(...args) as { total: number; totalAmount: number };
@@ -709,6 +1039,12 @@ export function listTransactions(params: TransactionFilterParams): {
   const items = db
     .prepare(`SELECT * FROM transactions ${whereSql} ${orderSql} LIMIT ? OFFSET ?`)
     .all(...args, pageSize, offset) as TransactionRecord[];
+
+  const banks = (
+    db
+      .prepare("SELECT DISTINCT bank FROM transactions WHERE bank IS NOT NULL ORDER BY bank DESC")
+      .all() as Array<{ bank: BankCode }>
+  ).map((r) => r.bank);
 
   const categories = (
     db
@@ -734,7 +1070,7 @@ export function listTransactions(params: TransactionFilterParams): {
     totalAmount: Math.round(aggRow.totalAmount * 100) / 100,
     page,
     pageSize,
-    filters: { categories, channels, cards },
+    filters: { banks, categories, channels, cards },
   };
 }
 
@@ -751,9 +1087,15 @@ export function updateTransaction(
     note?: string | null;
     merchant?: string;
     trans_type?: string;
+    amount?: number;
   }
 ): TransactionRecord | null {
   const db = getDb();
+  const existing = db
+    .prepare("SELECT * FROM transactions WHERE id = ?")
+    .get(id) as TransactionRecord | undefined;
+  if (!existing) return null;
+
   const sets: string[] = [];
   const args: unknown[] = [];
 
@@ -772,6 +1114,26 @@ export function updateTransaction(
   if (patch.trans_type !== undefined) {
     sets.push("trans_type = ?");
     args.push(patch.trans_type);
+  }
+  if (
+    patch.amount !== undefined &&
+    Number.isFinite(patch.amount) &&
+    patch.amount > 0
+  ) {
+    const newAmount = Math.round(patch.amount * 100) / 100;
+    sets.push("amount = ?");
+    args.push(newAmount);
+
+    if (
+      existing.original_currency &&
+      existing.original_currency !== "CNY" &&
+      existing.original_amount &&
+      existing.original_amount > 0
+    ) {
+      const rate = Math.round((newAmount / existing.original_amount) * 10000) / 10000;
+      sets.push("exchange_rate = ?", "fx_source = ?");
+      args.push(rate, "manual");
+    }
   }
 
   if (sets.length > 0) {

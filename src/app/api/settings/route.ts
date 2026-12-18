@@ -40,6 +40,16 @@ export async function PUT(req: NextRequest) {
       }
     }
 
+    if (body.abc_sync_days !== undefined) {
+      const abcDays = Number(body.abc_sync_days);
+      if (!Number.isInteger(abcDays) || abcDays < 1 || abcDays > 365) {
+        return NextResponse.json(
+          { error: "农行月账单回溯天数必须在 1 到 365 之间" },
+          { status: 400 }
+        );
+      }
+    }
+
     if (
       (body.sync_model !== undefined && body.sync_model.trim().length > 120) ||
       (body.chat_model !== undefined && body.chat_model.trim().length > 120)
@@ -65,6 +75,21 @@ export async function PUT(req: NextRequest) {
         : {}),
       ...(body.mail_subject !== undefined
         ? { mail_subject: body.mail_subject.trim() }
+        : {}),
+      ...(body.cmb_enabled !== undefined
+        ? { cmb_enabled: String(body.cmb_enabled) }
+        : {}),
+      ...(body.abc_enabled !== undefined
+        ? { abc_enabled: String(body.abc_enabled) }
+        : {}),
+      ...(body.abc_mail_sender !== undefined
+        ? { abc_mail_sender: body.abc_mail_sender.trim() }
+        : {}),
+      ...(body.abc_mail_subject !== undefined
+        ? { abc_mail_subject: body.abc_mail_subject.trim() }
+        : {}),
+      ...(body.abc_sync_days !== undefined
+        ? { abc_sync_days: String(Number(body.abc_sync_days)) }
         : {}),
       ...(body.sync_model !== undefined
         ? { sync_model: body.sync_model.trim() }

@@ -13,14 +13,33 @@ export const BILL_CATEGORIES = [
 
 export type BillCategory = (typeof BILL_CATEGORIES)[number];
 
+export type BankCode = "cmb" | "abc";
+export type StatementType = "daily" | "monthly";
+export type FxSource = "bank_settled" | "estimated" | "manual";
+
+export const BANK_LABELS: Record<BankCode, string> = {
+  cmb: "招商银行",
+  abc: "农业银行",
+};
+
+export const BANK_SHORT_LABELS: Record<BankCode, string> = {
+  cmb: "招行",
+  abc: "农行",
+};
+
 export interface TransactionRecord {
   id: number;
   email_uid: number;
   dedupe_key: string;
+  bank: BankCode;
   trans_date: string;
   trans_time: string | null;
   currency: string;
   amount: number;
+  original_currency: string | null;
+  original_amount: number | null;
+  exchange_rate: number | null;
+  fx_source: FxSource | null;
   card_last4: string | null;
   trans_type: string;
   channel: string | null;
@@ -35,6 +54,8 @@ export interface TransactionRecord {
 export interface SyncedEmailRecord {
   uid: number;
   message_id: string | null;
+  bank: BankCode;
+  statement_type: StatementType;
   subject: string | null;
   email_date: string | null;
   statement_date: string | null;
@@ -122,8 +143,28 @@ export interface AppSettings {
   default_sync_days: string;
   mail_sender: string;
   mail_subject: string;
+  cmb_enabled: string;
+  abc_enabled: string;
+  abc_mail_sender: string;
+  abc_mail_subject: string;
+  abc_sync_days: string;
   sync_model: string;
   chat_model: string;
+}
+
+export interface BankSnapshots {
+  cmb: {
+    availableCredit: number | null;
+    pointsBalance: number | null;
+    latestStatementDate: string | null;
+    syncedEmails: number;
+  };
+  abc: {
+    creditLimit: number | null;
+    pointsBalance: number | null;
+    latestStatementDate: string | null;
+    syncedEmails: number;
+  };
 }
 
 export interface DashboardStats {
@@ -131,6 +172,7 @@ export interface DashboardStats {
     startDate: string | null;
     endDate: string | null;
     days: number | null;
+    bank: BankCode | "all";
   };
   kpis: {
     totalSpent: number;
@@ -144,6 +186,7 @@ export interface DashboardStats {
     latestStatementDate: string | null;
     totalSyncedEmails: number;
   };
+  bankSnapshots: BankSnapshots;
   dailySeries: Array<{
     date: string;
     amount: number;

@@ -43,7 +43,7 @@ export function reloadCronScheduler(): void {
     expr,
     async () => {
       try {
-        console.log(`[Cron] 开始定时同步招商银行《每日信用管家》邮件 (${expr})...`);
+        console.log(`[Cron] 开始定时同步多银行信用卡账单邮件 (${expr})...`);
         const res = await runCmbBillSync({ triggerType: "cron" });
         console.log(
           `[Cron] 同步完成: emails=${res.emailsSynced}, tx=${res.transactionsSaved}`

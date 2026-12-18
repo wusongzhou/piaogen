@@ -19,13 +19,25 @@ export async function PATCH(
       note?: string | null;
       merchant?: string;
       trans_type?: string;
+      amount?: number;
     };
+
+    if (
+      body.amount !== undefined &&
+      (!Number.isFinite(Number(body.amount)) || Number(body.amount) <= 0)
+    ) {
+      return NextResponse.json(
+        { error: "金额必须为大于 0 的有效数字" },
+        { status: 400 }
+      );
+    }
 
     const updated = updateTransaction(txId, {
       category: body.category,
       note: body.note,
       merchant: body.merchant,
       trans_type: body.trans_type,
+      amount: body.amount !== undefined ? Number(body.amount) : undefined,
     });
 
     if (!updated) {

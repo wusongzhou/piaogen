@@ -31,7 +31,7 @@ import {
 } from "@/components/motion-primitives";
 import { PageHeader } from "@/components/page-header";
 import { cn } from "@/lib/utils";
-import type { DashboardStats } from "@/lib/types";
+import { BANK_SHORT_LABELS, type BankCode, type DashboardStats } from "@/lib/types";
 
 function OverviewChartsSkeleton() {
   return (
@@ -155,11 +155,27 @@ function Stat({
   );
 }
 
+const BANK_OPTIONS: Array<{ value: BankCode | "all"; label: string }> = [
+  { value: "all", label: "全部银行" },
+  { value: "cmb", label: "招行" },
+  { value: "abc", label: "农行" },
+];
+
+function isCreditTx(transType: string): boolean {
+  return (
+    transType.includes("退") ||
+    transType.includes("返现") ||
+    transType.includes("冲正")
+  );
+}
+
 interface OverviewTabProps {
   stats: DashboardStats | null;
   loading: boolean;
   rangeKey: string;
   onRangeChange: (val: string) => void;
+  bankFilter: BankCode | "all";
+  onBankChange: (val: BankCode | "all") => void;
   onJumpToTransactions: () => void;
   onStartSync: () => void;
 }
@@ -169,6 +185,8 @@ export function OverviewTab({
   loading,
   rangeKey,
   onRangeChange,
+  bankFilter,
+  onBankChange,
   onJumpToTransactions,
   onStartSync,
 }: OverviewTabProps) {
@@ -245,8 +263,33 @@ export function OverviewTab({
   }
 
   const kpis = stats?.kpis;
+  const snapshots = stats?.bankSnapshots;
   const hasTransactions = (kpis?.txCount ?? 0) > 0;
   const rangeLabel = RANGE_LABELS[rangeKey] ?? "统计区间";
+  const isAbcView = bankFilter === "abc";
+  const creditLabel = isAbcView ? "农行授信额度" : "招行可用额度";
+  const creditValue = isAbcView
+    ? snapshots?.abc.creditLimit ?? kpis?.availableCredit ?? null
+    : snapshots?.cmb.availableCredit ?? kpis?.availableCredit ?? null;
+  const creditCaption = isAbcView
+    ? snapshots?.abc.latestStatementDate
+      ? `月结截至 ${snapshots.abc.latestStatementDate}`
+      : "等待同步农行月账单"
+    : snapshots?.cmb.latestStatementDate
+      ? `截至 ${snapshots.cmb.latestStatementDate}`
+      : "等待同步每日信用管家";
+
+  const pointsLabel = isAbcView ? "农行可用积分" : "招行积分余额";
+  const pointsValue = isAbcView
+    ? snapshots?.abc.pointsBalance ?? kpis?.pointsBalance ?? null
+    : snapshots?.cmb.pointsBalance ?? kpis?.pointsBalance ?? null;
+  const pointsCaption = isAbcView
+    ? "农业银行金穗积分"
+    : bankFilter === "all" && snapshots?.abc.pointsBalance != null
+      ? `农行积分 ${snapshots.abc.pointsBalance.toLocaleString("zh-CN")}`
+      : stats?.cardBreakdown?.[0]
+        ? `主力卡 · ${stats.cardBreakdown[0].cardLast4}`
+        : "招商银行信用卡积分";
 
   return (
     <div className="space-y-6 sm:space-y-20">
@@ -275,7 +318,7 @@ export function OverviewTab({
           </div>
           <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="tabular-nums">
-              已同步 {kpis?.totalSyncedEmails ?? 0} 封日报邮件
+              已同步 {kpis?.totalSyncedEmails ?? 0} 封账单邮件
             </span>
             {!hasTransactions && (
               <Button
@@ -289,6 +332,27 @@ export function OverviewTab({
               </Button>
             )}
           </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {BANK_OPTIONS.map((opt) => {
+            const active = bankFilter === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onBankChange(opt.value)}
+                className={cn(
+                  "shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors active:scale-95",
+                  active
+                    ? "bg-brand-soft text-brand-deep"
+                    : "border border-border/80 bg-card text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
 
         <div
@@ -337,22 +401,40 @@ export function OverviewTab({
         }
         description={
           kpis?.latestStatementDate
-            ? `最新账单快照 ${kpis.latestStatementDate}，已同步 ${kpis.totalSyncedEmails} 封日报邮件。`
+            ? `最新账单快照 ${kpis.latestStatementDate}，已同步 ${kpis.totalSyncedEmails} 封账单邮件。`
             : undefined
         }
       >
-        <Select value={rangeKey} onValueChange={onRangeChange}>
-          <SelectTrigger className="w-fit min-w-[132px] rounded-full bg-card px-4 sm:w-[148px]">
-            <SelectValue placeholder="统计周期" />
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(RANGE_LABELS).map(([value, label]) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex items-center gap-2">
+          <Select
+            value={bankFilter}
+            onValueChange={(v) => onBankChange(v as BankCode | "all")}
+          >
+            <SelectTrigger className="w-fit min-w-[110px] rounded-full bg-card px-4">
+              <SelectValue placeholder="银行来源" />
+            </SelectTrigger>
+            <SelectContent>
+              {BANK_OPTIONS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={rangeKey} onValueChange={onRangeChange}>
+            <SelectTrigger className="w-fit min-w-[132px] rounded-full bg-card px-4 sm:w-[148px]">
+              <SelectValue placeholder="统计周期" />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(RANGE_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </PageHeader>
 
       {/* Key figures: 2x2 cards on mobile, borderless columns separated by hairlines on desktop */}
@@ -366,7 +448,7 @@ export function OverviewTab({
           label="交易笔数"
           caption={`活跃 ${kpis?.activeDays ?? 0} 天${
             kpis && kpis.refundAmount > 0
-              ? ` · 退款 ¥${formatMoney(kpis.refundAmount)}`
+              ? ` · 退款/返现 ¥${formatMoney(kpis.refundAmount)}`
               : ""
           }`}
         >
@@ -376,18 +458,10 @@ export function OverviewTab({
           />
         </Stat>
 
-        <Stat
-          label="招行可用额度"
-          caption={
-            kpis?.latestStatementDate
-              ? `截至 ${kpis.latestStatementDate}`
-              : "等待同步每日信用管家"
-          }
-        >
-          {kpis?.availableCredit !== null &&
-          kpis?.availableCredit !== undefined ? (
+        <Stat label={creditLabel} caption={creditCaption}>
+          {creditValue !== null && creditValue !== undefined ? (
             <AnimatedNumber
-              value={kpis.availableCredit}
+              value={creditValue}
               format={(n) => `¥${formatMoney(n)}`}
             />
           ) : (
@@ -395,17 +469,10 @@ export function OverviewTab({
           )}
         </Stat>
 
-        <Stat
-          label="招行积分余额"
-          caption={
-            stats?.cardBreakdown?.[0]
-              ? `主力卡 · ${stats.cardBreakdown[0].cardLast4}`
-              : "招商银行信用卡积分"
-          }
-        >
-          {kpis?.pointsBalance !== null && kpis?.pointsBalance !== undefined ? (
+        <Stat label={pointsLabel} caption={pointsCaption}>
+          {pointsValue !== null && pointsValue !== undefined ? (
             <AnimatedNumber
-              value={kpis.pointsBalance}
+              value={pointsValue}
               format={(n) => Math.round(n).toLocaleString("zh-CN")}
             />
           ) : (
@@ -439,7 +506,7 @@ export function OverviewTab({
                 暂无账单消费记录
               </EmptyTitle>
               <EmptyDescription className="text-sm sm:text-base">
-                暂未同步招商银行《每日信用管家》邮件，点击下方按钮立即拉取并解析账单。
+                暂未同步银行账单邮件，点击下方按钮立即拉取并解析账单。
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
@@ -504,44 +571,57 @@ export function OverviewTab({
               }
             >
               <ul className="divide-y divide-border/70">
-                {(stats?.recentTransactions ?? []).map((tx) => (
-                  <li
-                    key={tx.id}
-                    onClick={onJumpToTransactions}
-                    className="-mx-2 flex cursor-pointer items-center justify-between gap-4 rounded-xl px-2 py-3.5 transition-colors active:bg-secondary/50 sm:mx-0 sm:cursor-default sm:rounded-none sm:px-0 sm:active:bg-transparent"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-[15px] font-medium text-foreground">
-                          {tx.merchant}
-                        </span>
-                        <Badge
-                          variant="outline"
-                          size="sm"
-                          className="shrink-0"
-                        >
-                          {tx.category}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 truncate text-xs text-muted-foreground">
-                        {tx.trans_date} {tx.trans_time ?? ""} ·{" "}
-                        {tx.channel ?? "直接消费"}
-                        {tx.card_last4 ? ` · 尾号${tx.card_last4}` : ""}
-                      </p>
-                    </div>
-                    <div
-                      className={cn(
-                        "shrink-0 text-right font-serif text-lg tabular-nums",
-                        tx.trans_type.includes("退")
-                          ? "text-sage"
-                          : "text-foreground"
-                      )}
+                {(stats?.recentTransactions ?? []).map((tx) => {
+                  const credit = isCreditTx(tx.trans_type);
+                  const isEstimated =
+                    Boolean(tx.original_currency) && tx.fx_source === "estimated";
+                  return (
+                    <li
+                      key={tx.id}
+                      onClick={onJumpToTransactions}
+                      className="-mx-2 flex cursor-pointer items-center justify-between gap-4 rounded-xl px-2 py-3.5 transition-colors active:bg-secondary/50 sm:mx-0 sm:cursor-default sm:rounded-none sm:px-0 sm:active:bg-transparent"
                     >
-                      {tx.trans_type.includes("退") ? "+" : "-"}¥
-                      {formatMoney(Math.abs(tx.amount))}
-                    </div>
-                  </li>
-                ))}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-[15px] font-medium text-foreground">
+                            {tx.merchant}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0"
+                          >
+                            {tx.category}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 truncate text-xs text-muted-foreground">
+                          {BANK_SHORT_LABELS[tx.bank] ?? "招行"} ·{" "}
+                          {tx.trans_date}
+                          {tx.trans_time ? ` ${tx.trans_time}` : ""} ·{" "}
+                          {tx.channel ?? "直接消费"}
+                          {tx.card_last4 ? ` · 尾号${tx.card_last4}` : ""}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div
+                          className={cn(
+                            "font-serif text-lg tabular-nums",
+                            credit ? "text-sage" : "text-foreground"
+                          )}
+                        >
+                          {credit ? "+" : "-"}
+                          {isEstimated ? "≈ " : ""}¥
+                          {formatMoney(Math.abs(tx.amount))}
+                        </div>
+                        {tx.original_currency && tx.original_amount != null && (
+                          <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {tx.original_currency} {tx.original_amount.toFixed(2)}
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </Section>
           </div>

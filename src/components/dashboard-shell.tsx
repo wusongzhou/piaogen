@@ -35,6 +35,7 @@ import { useIsAppShell } from "@/lib/app-mode";
 import { useBillChat } from "@/lib/use-bill-chat";
 import { cn } from "@/lib/utils";
 import type {
+  BankCode,
   DashboardStats,
   EnvReadiness,
   PetDewormingSummary,
@@ -146,6 +147,7 @@ export function DashboardShell({
   const isAppShell = useIsAppShell();
   const [activeTab, setActiveTab] = useState("overview");
   const [rangeKey, setRangeKey] = useState("30");
+  const [bankFilter, setBankFilter] = useState<BankCode | "all">("all");
   const [stats, setStats] = useState<DashboardStats | null>(initialStats);
   const [env, setEnv] = useState<EnvReadiness | null>(initialEnv);
   const [petSummary, setPetSummary] = useState<PetDewormingSummary | null>(
@@ -177,6 +179,9 @@ export function DashboardShell({
       } else if (rangeKey !== "all") {
         sp.set("days", rangeKey);
       }
+      if (bankFilter !== "all") {
+        sp.set("bank", bankFilter);
+      }
       const res = await fetch(`/api/dashboard?${sp.toString()}`);
       if (res.status === 401) {
         router.push("/login");
@@ -189,7 +194,7 @@ export function DashboardShell({
     } finally {
       setLoading(false);
     }
-  }, [rangeKey, router]);
+  }, [rangeKey, bankFilter, router]);
 
   useEffect(() => {
     if (hasInitialDataRef.current) {
@@ -671,6 +676,8 @@ export function DashboardShell({
                 loading={loading}
                 rangeKey={rangeKey}
                 onRangeChange={setRangeKey}
+                bankFilter={bankFilter}
+                onBankChange={setBankFilter}
                 onJumpToTransactions={() => handleTabChange("transactions")}
                 onStartSync={handleQuickSync}
               />

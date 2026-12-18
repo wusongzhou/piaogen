@@ -85,7 +85,26 @@ import {
   TypewriterText,
 } from "@/components/motion-primitives";
 import { PageHeader } from "@/components/page-header";
-import { BILL_CATEGORIES, type TransactionRecord } from "@/lib/types";
+import {
+  BANK_SHORT_LABELS,
+  BILL_CATEGORIES,
+  type BankCode,
+  type TransactionRecord,
+} from "@/lib/types";
+
+function isCreditTx(transType: string): boolean {
+  return (
+    transType.includes("退") ||
+    transType.includes("返现") ||
+    transType.includes("冲正")
+  );
+}
+
+const FX_SOURCE_LABELS: Record<string, string> = {
+  estimated: "参考汇率估算",
+  manual: "已手动校准",
+  bank_settled: "银行实结",
+};
 
 function getPageNumbers(
   current: number,
@@ -130,6 +149,7 @@ export function TransactionsTab({
   const [loading, setLoading] = useState(true);
 
   const [keyword, setKeyword] = useState("");
+  const [bank, setBank] = useState<BankCode | "all">("all");
   const [category, setCategory] = useState("all");
   const [channel, setChannel] = useState("all");
   const [cardLast4, setCardLast4] = useState("all");
@@ -140,15 +160,17 @@ export function TransactionsTab({
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const [filterOptions, setFilterOptions] = useState<{
+    banks: BankCode[];
     categories: string[];
     channels: string[];
     cards: string[];
-  }>({ categories: [], channels: [], cards: [] });
+  }>({ banks: [], categories: [], channels: [], cards: [] });
 
   const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null);
   const [editMerchant, setEditMerchant] = useState("");
   const [editCategory, setEditCategory] = useState("其他");
   const [editNote, setEditNote] = useState("");
+  const [editCnyAmount, setEditCnyAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingTx, setDeletingTx] = useState<TransactionRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -157,6 +179,7 @@ export function TransactionsTab({
     (includePage = true) => {
       const params = new URLSearchParams();
       if (keyword.trim()) params.set("keyword", keyword.trim());
+      if (bank !== "all") params.set("bank", bank);
       if (category !== "all") params.set("category", category);
       if (channel !== "all") params.set("channel", channel);
       if (cardLast4 !== "all") params.set("cardLast4", cardLast4);
@@ -170,7 +193,7 @@ export function TransactionsTab({
       }
       return params.toString();
     },
-    [keyword, category, channel, cardLast4, startDate, endDate, sortBy, sortDir, page]
+    [keyword, bank, category, channel, cardLast4, startDate, endDate, sortBy, sortDir, page]
   );
 
   const loadTransactions = useCallback(async () => {
@@ -231,20 +254,39 @@ export function TransactionsTab({
     setEditMerchant(tx.merchant);
     setEditCategory(tx.category);
     setEditNote(tx.note ?? "");
+    setEditCnyAmount(Math.abs(tx.amount).toFixed(2));
   }
 
   async function handleSaveEdit() {
     if (!editingTx) return;
+    const payload: {
+      merchant: string;
+      category: string;
+      note: string | null;
+      amount?: number;
+    } = {
+      merchant: editMerchant.trim() || editingTx.merchant,
+      category: editCategory,
+      note: editNote.trim() || null,
+    };
+
+    if (editingTx.original_currency) {
+      const parsedAmount = Number(editCnyAmount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        toast.error("请输入大于 0 的有效实付人民币金额");
+        return;
+      }
+      if (Math.abs(parsedAmount - Math.abs(editingTx.amount)) >= 0.005) {
+        payload.amount = Math.round(parsedAmount * 100) / 100;
+      }
+    }
+
     setSaving(true);
     try {
       const res = await fetch(`/api/transactions/${editingTx.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          merchant: editMerchant.trim() || editingTx.merchant,
-          category: editCategory,
-          note: editNote.trim() || null,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
@@ -296,6 +338,7 @@ export function TransactionsTab({
   }
 
   const activeFilterCount =
+    (bank !== "all" ? 1 : 0) +
     (category !== "all" ? 1 : 0) +
     (channel !== "all" ? 1 : 0) +
     (cardLast4 !== "all" ? 1 : 0) +
@@ -312,7 +355,7 @@ export function TransactionsTab({
     }> = [];
     for (const tx of items) {
       const delta =
-        tx.trans_type.includes("退") || tx.amount < 0
+        isCreditTx(tx.trans_type) || tx.amount < 0
           ? -Math.abs(tx.amount)
           : tx.amount;
       const last = groups[groups.length - 1];
@@ -327,7 +370,9 @@ export function TransactionsTab({
   }, [items]);
 
   function renderMobileTxRow(tx: TransactionRecord) {
-    const isRefund = tx.trans_type.includes("退");
+    const isRefund = isCreditTx(tx.trans_type);
+    const isEstimated =
+      Boolean(tx.original_currency) && tx.fx_source === "estimated";
     return (
       <button
         key={tx.id}
@@ -339,15 +384,24 @@ export function TransactionsTab({
           <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">
             {tx.merchant}
           </span>
-          <span
-            className={`shrink-0 text-right font-serif text-[17px] leading-snug font-medium tabular-nums ${
-              isRefund ? "text-sage" : "text-foreground"
-            }`}
-          >
-            {isRefund ? "+" : "-"}¥{Math.abs(tx.amount).toFixed(2)}
-          </span>
+          <div className="shrink-0 text-right">
+            <span
+              className={`font-serif text-[17px] leading-snug font-medium tabular-nums ${
+                isRefund ? "text-sage" : "text-foreground"
+              }`}
+            >
+              {isRefund ? "+" : "-"}
+              {isEstimated ? "≈ " : ""}¥{Math.abs(tx.amount).toFixed(2)}
+            </span>
+            {tx.original_currency && tx.original_amount != null && (
+              <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {tx.original_currency} {tx.original_amount.toFixed(2)}
+              </div>
+            )}
+          </div>
         </div>
         <p className="mt-1 truncate text-xs text-muted-foreground tabular-nums">
+          {BANK_SHORT_LABELS[tx.bank] ?? "招行"} ·{" "}
           {sortBy === "trans_date"
             ? tx.trans_time || tx.trans_date
             : `${tx.trans_date}${tx.trans_time ? ` ${tx.trans_time}` : ""}`}{" "}
@@ -559,6 +613,7 @@ export function TransactionsTab({
                   size="xs"
                   className="rounded-full text-muted-foreground"
                   onClick={() => {
+                    setBank("all");
                     setCategory("all");
                     setChannel("all");
                     setCardLast4("all");
@@ -571,6 +626,42 @@ export function TransactionsTab({
                 </Button>
               )}
             </div>
+
+            {(filterOptions.banks.length > 1 || bank !== "all") && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="mr-1 text-muted-foreground">按银行筛选：</span>
+                <ToggleGroup
+                  type="single"
+                  spacing={1.5}
+                  value={bank}
+                  onValueChange={(v) => {
+                    if (v) {
+                      setBank(v as BankCode | "all");
+                      setPage(1);
+                    }
+                  }}
+                  className="flex flex-wrap"
+                >
+                  <ToggleGroupItem
+                    value="all"
+                    size="xs"
+                    className="rounded-full px-3"
+                  >
+                    全部银行
+                  </ToggleGroupItem>
+                  {filterOptions.banks.map((b) => (
+                    <ToggleGroupItem
+                      key={b}
+                      value={b}
+                      size="xs"
+                      className="rounded-full px-3"
+                    >
+                      {BANK_SHORT_LABELS[b] ?? b}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </div>
+            )}
 
             {filterOptions.cards.length > 1 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -776,7 +867,8 @@ export function TransactionsTab({
                         </Badge>
                       </TableCell>
                       <TableCell className="text-xs tabular-nums text-muted-foreground">
-                        {tx.card_last4 ? `尾号 ${tx.card_last4}` : "--"}
+                        <span>{BANK_SHORT_LABELS[tx.bank] ?? "招行"}</span>
+                        {tx.card_last4 ? ` · ${tx.card_last4}` : ""}
                       </TableCell>
                       <TableCell>
                         <Select
@@ -798,16 +890,24 @@ export function TransactionsTab({
                         </Select>
                       </TableCell>
                       <TableCell className="text-right font-medium tabular-nums">
-                        <span
+                        <div
                           className={
-                            tx.trans_type.includes("退")
+                            isCreditTx(tx.trans_type)
                               ? "text-sage"
                               : "text-foreground"
                           }
                         >
-                          {tx.trans_type.includes("退") ? "+" : ""}
-                          {tx.currency} {tx.amount.toFixed(2)}
-                        </span>
+                          {isCreditTx(tx.trans_type) ? "+" : ""}
+                          {tx.original_currency && tx.fx_source === "estimated"
+                            ? "≈ "
+                            : ""}
+                          ¥{Math.abs(tx.amount).toFixed(2)}
+                        </div>
+                        {tx.original_currency && tx.original_amount != null && (
+                          <div className="font-mono text-[11px] font-normal text-muted-foreground">
+                            {tx.original_currency} {tx.original_amount.toFixed(2)}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="inline-flex items-center gap-1">
@@ -941,19 +1041,29 @@ export function TransactionsTab({
             <div className="space-y-1 rounded-xl border border-border/70 bg-secondary/45 px-3.5 py-2.5 text-xs">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-muted-foreground tabular-nums">
+                  {BANK_SHORT_LABELS[editingTx.bank] ?? "招行"} ·{" "}
                   {editingTx.trans_date} {editingTx.trans_time ?? ""}
                   {editingTx.card_last4 ? ` · 尾号${editingTx.card_last4}` : ""}
                 </span>
-                <span
-                  className={`font-serif text-base font-medium tabular-nums ${
-                    editingTx.trans_type.includes("退")
-                      ? "text-sage"
-                      : "text-foreground"
-                  }`}
-                >
-                  {editingTx.trans_type.includes("退") ? "+" : "-"}¥
-                  {Math.abs(editingTx.amount).toFixed(2)}
-                </span>
+                <div className="text-right">
+                  <span
+                    className={`font-serif text-base font-medium tabular-nums ${
+                      isCreditTx(editingTx.trans_type)
+                        ? "text-sage"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {isCreditTx(editingTx.trans_type) ? "+" : "-"}¥
+                    {Math.abs(editingTx.amount).toFixed(2)}
+                  </span>
+                  {editingTx.original_currency &&
+                    editingTx.original_amount != null && (
+                      <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {editingTx.original_currency}{" "}
+                        {editingTx.original_amount.toFixed(2)}
+                      </div>
+                    )}
+                </div>
               </div>
               <div className="truncate text-muted-foreground">
                 {editingTx.channel || "直接消费"}
@@ -988,6 +1098,30 @@ export function TransactionsTab({
                 </SelectContent>
               </Select>
             </div>
+            {editingTx?.original_currency && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="edit-cny-amount">实付人民币金额（元）</Label>
+                  <span className="text-[11px] text-muted-foreground">
+                    {FX_SOURCE_LABELS[editingTx.fx_source ?? "estimated"] ??
+                      "参考汇率估算"}
+                    {editingTx.exchange_rate
+                      ? ` · 1 ${editingTx.original_currency} ≈ ¥${editingTx.exchange_rate.toFixed(4)}`
+                      : ""}
+                  </span>
+                </div>
+                <Input
+                  id="edit-cny-amount"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  inputMode="decimal"
+                  value={editCnyAmount}
+                  onChange={(e) => setEditCnyAmount(e.target.value)}
+                  className="font-mono text-base sm:text-sm"
+                />
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="edit-note">个人备注</Label>
               <Input
