@@ -25,9 +25,9 @@ import { OverviewTab } from "@/components/overview-tab";
 import { useIsAppShell } from "@/lib/app-mode";
 import { nowChinaDate } from "@/lib/time";
 import { useBillChat } from "@/lib/use-bill-chat";
-import { useElapsedSeconds } from "@/lib/use-capsule-ticker";
 import {
   useShellNavigation,
+  type ShellOverlay,
   type ShellTab,
 } from "@/lib/use-shell-navigation";
 import { cn } from "@/lib/utils";
@@ -59,15 +59,26 @@ function TabSkeleton() {
   );
 }
 
-const TransactionsTab = dynamic(
-  () => import("@/components/transactions-tab").then((m) => m.TransactionsTab),
-  { loading: () => <TabSkeleton /> }
-);
+const loadTransactionsTab = () =>
+  import("@/components/transactions-tab").then((m) => m.TransactionsTab);
+const loadSettingsTab = () =>
+  import("@/components/settings-tab").then((m) => m.SettingsTab);
+const loadAiChatPanel = () =>
+  import("@/components/ai-chat-panel").then((m) => m.AiChatPanel);
+const loadAiChatSheet = () =>
+  import("@/components/ai-chat-sheet").then((m) => m.AiChatSheet);
+const loadPetDewormingSheet = () =>
+  import("@/components/pet-deworming-sheet").then((m) => m.PetDewormingSheet);
+const loadFlashCapsuleSheet = () =>
+  import("@/components/flash-capsule-sheet").then((m) => m.FlashCapsuleSheet);
 
-const SettingsTab = dynamic(
-  () => import("@/components/settings-tab").then((m) => m.SettingsTab),
-  { loading: () => <TabSkeleton /> }
-);
+const TransactionsTab = dynamic(loadTransactionsTab, {
+  loading: () => <TabSkeleton />,
+});
+
+const SettingsTab = dynamic(loadSettingsTab, {
+  loading: () => <TabSkeleton />,
+});
 
 function AiTabSkeleton() {
   return (
@@ -88,31 +99,36 @@ function AiTabSkeleton() {
   );
 }
 
-const AiChatPanel = dynamic(
-  () => import("@/components/ai-chat-panel").then((m) => m.AiChatPanel),
-  { ssr: false, loading: () => <AiTabSkeleton /> }
-);
+const AiChatPanel = dynamic(loadAiChatPanel, {
+  ssr: false,
+  loading: () => <AiTabSkeleton />,
+});
 
-const AiChatSheet = dynamic(
-  () => import("@/components/ai-chat-sheet").then((m) => m.AiChatSheet),
-  { ssr: false }
-);
+const AiChatSheet = dynamic(loadAiChatSheet, { ssr: false });
 
-const PetDewormingSheet = dynamic(
-  () =>
-    import("@/components/pet-deworming-sheet").then(
-      (m) => m.PetDewormingSheet
-    ),
-  { ssr: false }
-);
+const PetDewormingSheet = dynamic(loadPetDewormingSheet, { ssr: false });
 
-const FlashCapsuleSheet = dynamic(
-  () =>
-    import("@/components/flash-capsule-sheet").then(
-      (m) => m.FlashCapsuleSheet
-    ),
-  { ssr: false }
-);
+const FlashCapsuleSheet = dynamic(loadFlashCapsuleSheet, { ssr: false });
+
+function prefetchTabChunk(tab: ShellTab): void {
+  if (tab === "transactions") {
+    void loadTransactionsTab();
+  } else if (tab === "settings") {
+    void loadSettingsTab();
+  } else if (tab === "ai") {
+    void loadAiChatPanel();
+  }
+}
+
+function prefetchOverlayChunk(overlay: ShellOverlay): void {
+  if (overlay === "capsule") {
+    void loadFlashCapsuleSheet();
+  } else if (overlay === "pet") {
+    void loadPetDewormingSheet();
+  } else if (overlay === "chat") {
+    void loadAiChatSheet();
+  }
+}
 
 function getCurrentMonthRange(): { startDate: string; endDate: string } {
   const today = nowChinaDate();
@@ -175,11 +191,40 @@ export function DashboardShell({
   const [syncTriggerKey, setSyncTriggerKey] = useState(0);
   const [petBannerDismissed, setPetBannerDismissed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [visitedTabs, setVisitedTabs] = useState<Record<ShellTab, boolean>>({
+    overview: true,
+    transactions: false,
+    ai: false,
+    settings: false,
+  });
   const hasInitialDataRef = useRef(Boolean(initialStats));
   const dashboardAbortRef = useRef<AbortController | null>(null);
-  const capsuleElapsedSec = useElapsedSeconds(
-    capsuleSummary?.active?.started_at ?? null
+
+  const handleSelectTab = useCallback(
+    (nextTab: ShellTab) => {
+      setVisitedTabs((prev) =>
+        prev[nextTab] ? prev : { ...prev, [nextTab]: true }
+      );
+      handleTabChange(nextTab);
+    },
+    [handleTabChange]
   );
+
+  useEffect(() => {
+    const warm = () => {
+      void loadTransactionsTab();
+      void loadFlashCapsuleSheet();
+      void loadPetDewormingSheet();
+      void loadAiChatSheet();
+      void loadSettingsTab();
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warm, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(warm, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const fetchDashboard = useCallback(async () => {
     dashboardAbortRef.current?.abort();
@@ -263,7 +308,7 @@ export function DashboardShell({
   }
 
   function handleQuickSync() {
-    handleTabChange("settings");
+    handleSelectTab("settings");
     setSyncTriggerKey((k) => k + 1);
   }
 
@@ -286,14 +331,15 @@ export function DashboardShell({
 
       <DashboardHeader
         activeTab={activeTab}
-        onTabChange={handleTabChange}
+        onTabChange={handleSelectTab}
+        onPrefetchTab={prefetchTabChunk}
+        onPrefetchOverlay={prefetchOverlayChunk}
         scrolled={scrolled}
         loading={loading}
         hasStats={Boolean(stats)}
         env={env}
         petSummary={petSummary}
         capsuleSummary={capsuleSummary}
-        capsuleElapsedSec={capsuleElapsedSec}
         canClearChat={chat.messages.length > 0 && !chat.loading}
         onClearChat={chat.clearChat}
         onRefreshDashboard={() => void fetchDashboard()}
@@ -308,7 +354,7 @@ export function DashboardShell({
           "mx-auto w-full max-w-6xl flex-1",
           isAiTab
             ? "flex min-h-0 flex-col overflow-hidden p-0 sm:block sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24"
-            : "space-y-5 px-4 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24"
+            : "min-h-[60vh] space-y-5 px-4 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:space-y-10 sm:px-6 sm:pt-14 sm:pb-24"
         )}
       >
         <AnimatePresence initial={false}>
@@ -400,58 +446,55 @@ export function DashboardShell({
           )}
         </AnimatePresence>
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+        <div className={activeTab === "overview" ? "block" : "hidden"}>
+          <OverviewTab
+            stats={stats}
+            loading={loading}
+            rangeKey={rangeKey}
+            onRangeChange={setRangeKey}
+            bankFilter={bankFilter}
+            onBankChange={setBankFilter}
+            onJumpToTransactions={() => handleSelectTab("transactions")}
+            onStartSync={handleQuickSync}
+          />
+        </div>
+
+        {(visitedTabs.transactions || activeTab === "transactions") && (
+          <div className={activeTab === "transactions" ? "block" : "hidden"}>
+            <TransactionsTab
+              refreshSignal={refreshSignal}
+              onDataMutated={handleDataMutated}
+            />
+          </div>
+        )}
+
+        {(visitedTabs.ai || isAiTab) && (
+          <div
             className={
               isAiTab
                 ? "flex min-h-0 flex-1 flex-col sm:mx-auto sm:h-[calc(100dvh-11rem)] sm:max-w-3xl sm:overflow-hidden sm:rounded-2xl sm:border sm:border-border sm:bg-card"
-                : undefined
+                : "hidden"
             }
           >
-            {activeTab === "overview" && (
-              <OverviewTab
-                stats={stats}
-                loading={loading}
-                rangeKey={rangeKey}
-                onRangeChange={setRangeKey}
-                bankFilter={bankFilter}
-                onBankChange={setBankFilter}
-                onJumpToTransactions={() => handleTabChange("transactions")}
-                onStartSync={handleQuickSync}
-              />
-            )}
+            <AiChatPanel
+              chat={chat}
+              codebuddyReady={Boolean(env?.codebuddyKeyConfigured)}
+              variant="page"
+            />
+          </div>
+        )}
 
-            {activeTab === "transactions" && (
-              <TransactionsTab
-                refreshSignal={refreshSignal}
-                onDataMutated={handleDataMutated}
-              />
-            )}
-
-            {isAiTab && (
-              <AiChatPanel
-                chat={chat}
-                codebuddyReady={Boolean(env?.codebuddyKeyConfigured)}
-                variant="page"
-              />
-            )}
-
-            {activeTab === "settings" && (
-              <SettingsTab
-                env={env}
-                refreshSignal={refreshSignal}
-                autoTriggerKey={syncTriggerKey}
-                onDataMutated={handleDataMutated}
-                onLogout={env?.accessPasswordEnabled ? handleLogout : undefined}
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
+        {(visitedTabs.settings || activeTab === "settings") && (
+          <div className={activeTab === "settings" ? "block" : "hidden"}>
+            <SettingsTab
+              env={env}
+              refreshSignal={refreshSignal}
+              autoTriggerKey={syncTriggerKey}
+              onDataMutated={handleDataMutated}
+              onLogout={env?.accessPasswordEnabled ? handleLogout : undefined}
+            />
+          </div>
+        )}
       </main>
 
       {!isAppShell && (
@@ -481,7 +524,9 @@ export function DashboardShell({
                 <button
                   key={key}
                   type="button"
-                  onClick={() => handleTabChange(key)}
+                  onMouseEnter={() => prefetchTabChunk(key)}
+                  onTouchStart={() => prefetchTabChunk(key)}
+                  onClick={() => handleSelectTab(key)}
                   className={cn(
                     "relative flex min-h-[54px] cursor-pointer flex-col items-center justify-center gap-1 py-1.5 text-[11px] transition-transform duration-150 active:scale-95 focus:outline-none focus-visible:bg-secondary/50",
                     active

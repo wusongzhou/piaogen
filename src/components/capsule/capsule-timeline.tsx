@@ -145,7 +145,6 @@ export function CapsuleTimeline({
                 {group.items.map((rec) => (
                   <motion.div
                     key={rec.id}
-                    layout
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.22, ease: EASE_EDITORIAL }}

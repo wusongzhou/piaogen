@@ -28,7 +28,7 @@ export function AiChatSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-[100dvh] w-full flex-col gap-0 overflow-hidden border-l border-border bg-background p-0 sm:max-w-xl">
-        <SheetHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b border-border/80 bg-card/60 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 pl-4 pr-12 backdrop-blur-sm sm:pt-4 sm:pb-4 sm:pl-6">
+        <SheetHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b border-border/80 bg-card/95 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 pl-4 pr-12 sm:pt-4 sm:pb-4 sm:pl-6">
           <div className="min-w-0">
             <SheetTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
               <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">

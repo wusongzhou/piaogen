@@ -125,6 +125,8 @@
 }
 
 html body[data-scroll-locked] {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
   margin-right: 0 !important;
   padding-right: 0 !important;
 }

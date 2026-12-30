@@ -19,8 +19,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { formatTimerClock } from "@/lib/use-capsule-ticker";
-import type { ShellTab } from "@/lib/use-shell-navigation";
+import {
+  formatTimerClock,
+  useElapsedSeconds,
+} from "@/lib/use-capsule-ticker";
+import type { ShellOverlay, ShellTab } from "@/lib/use-shell-navigation";
 import { cn } from "@/lib/utils";
 import type {
   EnvReadiness,
@@ -34,16 +37,26 @@ const NAV_ITEMS: ReadonlyArray<{ key: ShellTab; label: string }> = [
   { key: "settings", label: "设置" },
 ];
 
+function CapsuleNavClock({ startedAt }: { startedAt: string }) {
+  const elapsedSec = useElapsedSeconds(startedAt);
+  return (
+    <span className="font-mono text-[11px] tabular-nums sm:text-xs">
+      {formatTimerClock(elapsedSec)}
+    </span>
+  );
+}
+
 interface DashboardHeaderProps {
   activeTab: ShellTab;
   onTabChange: (tab: ShellTab) => void;
+  onPrefetchTab?: (tab: ShellTab) => void;
+  onPrefetchOverlay?: (overlay: ShellOverlay) => void;
   scrolled: boolean;
   loading: boolean;
   hasStats: boolean;
   env: EnvReadiness | null;
   petSummary: PetDewormingSummary | null;
   capsuleSummary: FlashCapsuleSummary | null;
-  capsuleElapsedSec: number | null;
   canClearChat: boolean;
   onClearChat: () => void;
   onRefreshDashboard: () => void;
@@ -56,13 +69,14 @@ interface DashboardHeaderProps {
 export function DashboardHeader({
   activeTab,
   onTabChange,
+  onPrefetchTab,
+  onPrefetchOverlay,
   scrolled,
   loading,
   hasStats,
   env,
   petSummary,
   capsuleSummary,
-  capsuleElapsedSec,
   canClearChat,
   onClearChat,
   onRefreshDashboard,
@@ -128,6 +142,8 @@ export function DashboardHeader({
                 <button
                   key={key}
                   type="button"
+                  onMouseEnter={() => onPrefetchTab?.(key)}
+                  onFocus={() => onPrefetchTab?.(key)}
                   onClick={() => onTabChange(key)}
                   className={`relative cursor-pointer whitespace-nowrap text-[15px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset ${
                     active
@@ -190,6 +206,8 @@ export function DashboardHeader({
                   petSummary?.urgent &&
                     "border-brand/50 bg-brand-soft/45 text-brand-deep hover:bg-brand-soft/70"
                 )}
+                onMouseEnter={() => onPrefetchOverlay?.("pet")}
+                onFocus={() => onPrefetchOverlay?.("pet")}
                 onClick={onOpenPet}
                 aria-label="妞妞驱虫记录"
               >
@@ -228,6 +246,8 @@ export function DashboardHeader({
                   capsuleSummary?.active &&
                     "border-brand/50 bg-brand-soft/45 text-brand-deep hover:bg-brand-soft/70"
                 )}
+                onMouseEnter={() => onPrefetchOverlay?.("capsule")}
+                onFocus={() => onPrefetchOverlay?.("capsule")}
                 onClick={onOpenCapsule}
                 aria-label="闪灵胶囊"
               >
@@ -237,9 +257,7 @@ export function DashboardHeader({
                     <span className="hidden max-w-[88px] truncate lg:inline">
                       {capsuleSummary.active.title}
                     </span>
-                    <span className="font-mono text-[11px] tabular-nums sm:text-xs">
-                      {formatTimerClock(capsuleElapsedSec)}
-                    </span>
+                    <CapsuleNavClock startedAt={capsuleSummary.active.started_at} />
                   </>
                 ) : (
                   <>
@@ -259,6 +277,8 @@ export function DashboardHeader({
             variant="outline"
             size="sm"
             className="hidden h-9 rounded-full px-3 sm:inline-flex lg:px-3.5"
+            onMouseEnter={() => onPrefetchOverlay?.("chat")}
+            onFocus={() => onPrefetchOverlay?.("chat")}
             onClick={onOpenChat}
           >
             <Sparkles className="size-3.5 text-brand-deep" />

@@ -323,7 +323,7 @@ export function PetDewormingSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-[100dvh] w-full flex-col gap-0 overflow-hidden border-l border-border bg-background p-0 sm:max-w-md">
-        <SheetHeader className="shrink-0 border-b border-border/80 bg-card/60 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 pl-4 pr-12 backdrop-blur-sm sm:px-6 sm:py-4">
+        <SheetHeader className="shrink-0 border-b border-border/80 bg-card/95 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 pl-4 pr-12 sm:px-6 sm:py-4">
           <SheetTitle className="flex items-center gap-2.5 font-serif text-lg font-medium">
             <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
               <PawPrint className="size-3.5" />
@@ -587,7 +587,6 @@ export function PetDewormingSheet({
                 {records.map((rec) => (
                     <motion.div
                       key={rec.id}
-                      layout
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
