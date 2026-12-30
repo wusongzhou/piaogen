@@ -277,3 +277,22 @@ export interface PetDewormingSummary {
   } | null;
   totalCount: number;
 }
+
+export interface FlashCapsuleRecord {
+  id: number;
+  title: string;
+  tag: string | null;
+  started_at: string;
+  ended_at: string | null;
+  duration_sec: number | null;
+  created_at: string;
+}
+
+export interface FlashCapsuleSummary {
+  today: string;
+  active: FlashCapsuleRecord | null;
+  todayCount: number;
+  todayDurationSec: number;
+  totalCount: number;
+  tags: string[];
+}

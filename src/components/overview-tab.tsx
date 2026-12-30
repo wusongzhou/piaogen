@@ -145,7 +145,7 @@ function Stat({
       className="min-w-0 rounded-2xl border border-border/75 bg-card/90 p-3.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 lg:border-l lg:border-border lg:pl-8 lg:first:border-l-0 lg:first:pl-0"
     >
       <p className="text-xs text-muted-foreground sm:text-sm">{label}</p>
-      <div className="mt-1.5 font-serif text-[22px] leading-tight font-medium tracking-tight tabular-nums text-foreground sm:mt-2 sm:text-4xl">
+      <div className="mt-1.5 font-serif text-[clamp(18px,5.2vw,22px)] leading-tight font-medium tracking-tight whitespace-nowrap tabular-nums text-foreground sm:mt-2 sm:text-4xl">
         {children}
       </div>
       <p className="mt-1.5 truncate text-[11px] text-muted-foreground sm:mt-2 sm:text-sm">

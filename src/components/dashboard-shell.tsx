@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
+  Timer,
   Trash2,
   AlertTriangle,
   X,
@@ -33,11 +34,16 @@ import { EASE_EDITORIAL, SPRING_PILL } from "@/components/motion-primitives";
 import { OverviewTab } from "@/components/overview-tab";
 import { useIsAppShell } from "@/lib/app-mode";
 import { useBillChat } from "@/lib/use-bill-chat";
+import {
+  formatTimerClock,
+  useElapsedSeconds,
+} from "@/lib/use-capsule-ticker";
 import { cn } from "@/lib/utils";
 import type {
   BankCode,
   DashboardStats,
   EnvReadiness,
+  FlashCapsuleSummary,
   PetDewormingSummary,
 } from "@/lib/types";
 
@@ -108,6 +114,14 @@ const PetDewormingSheet = dynamic(
   { ssr: false }
 );
 
+const FlashCapsuleSheet = dynamic(
+  () =>
+    import("@/components/flash-capsule-sheet").then(
+      (m) => m.FlashCapsuleSheet
+    ),
+  { ssr: false }
+);
+
 function getCurrentMonthRange(): { startDate: string; endDate: string } {
   const now = new Date();
   const y = now.getFullYear();
@@ -117,6 +131,18 @@ function getCurrentMonthRange(): { startDate: string; endDate: string } {
     startDate: `${y}-${m}-01`,
     endDate: `${y}-${m}-${d}`,
   };
+}
+
+function getHistoryStateObject(): Record<string, unknown> {
+  if (typeof window === "undefined") return {};
+  const st = window.history.state;
+  return st && typeof st === "object" ? (st as Record<string, unknown>) : {};
+}
+
+declare global {
+  interface Window {
+    __piaogenHandleBack?: () => boolean;
+  }
 }
 
 const NAV_ITEMS = [
@@ -136,12 +162,14 @@ interface DashboardShellProps {
   initialStats?: DashboardStats | null;
   initialEnv?: EnvReadiness | null;
   initialPetSummary?: PetDewormingSummary | null;
+  initialCapsuleSummary?: FlashCapsuleSummary | null;
 }
 
 export function DashboardShell({
   initialStats = null,
   initialEnv = null,
   initialPetSummary = null,
+  initialCapsuleSummary = null,
 }: DashboardShellProps) {
   const router = useRouter();
   const isAppShell = useIsAppShell();
@@ -153,6 +181,8 @@ export function DashboardShell({
   const [petSummary, setPetSummary] = useState<PetDewormingSummary | null>(
     initialPetSummary
   );
+  const [capsuleSummary, setCapsuleSummary] =
+    useState<FlashCapsuleSummary | null>(initialCapsuleSummary);
   const [loading, setLoading] = useState(!initialStats);
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [syncTriggerKey, setSyncTriggerKey] = useState(0);
@@ -160,6 +190,8 @@ export function DashboardShell({
   const [chatMounted, setChatMounted] = useState(false);
   const [petOpen, setPetOpen] = useState(false);
   const [petMounted, setPetMounted] = useState(false);
+  const [capsuleOpen, setCapsuleOpen] = useState(false);
+  const [capsuleMounted, setCapsuleMounted] = useState(false);
   const [petBannerDismissed, setPetBannerDismissed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const hasInitialDataRef = useRef(Boolean(initialStats));
@@ -167,6 +199,10 @@ export function DashboardShell({
   const activeTabRef = useRef(activeTab);
   const chatOpenRef = useRef(chatOpen);
   const petOpenRef = useRef(petOpen);
+  const capsuleOpenRef = useRef(capsuleOpen);
+  const capsuleElapsedSec = useElapsedSeconds(
+    capsuleSummary?.active?.started_at ?? null
+  );
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -223,7 +259,8 @@ export function DashboardShell({
     activeTabRef.current = activeTab;
     chatOpenRef.current = chatOpen;
     petOpenRef.current = petOpen;
-  }, [activeTab, chatOpen, petOpen]);
+    capsuleOpenRef.current = capsuleOpen;
+  }, [activeTab, chatOpen, petOpen, capsuleOpen]);
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
@@ -233,12 +270,16 @@ export function DashboardShell({
           piaogenOverlay?: string;
           piaogenTab?: string;
         };
-        const hadOpenOverlay = chatOpenRef.current || petOpenRef.current;
+        const hadOpenOverlay =
+          chatOpenRef.current || petOpenRef.current || capsuleOpenRef.current;
         if (chatOpenRef.current && st.piaogenOverlay !== "chat") {
           setChatOpen(false);
         }
         if (petOpenRef.current && st.piaogenOverlay !== "pet") {
           setPetOpen(false);
+        }
+        if (capsuleOpenRef.current && st.piaogenOverlay !== "capsule") {
+          setCapsuleOpen(false);
         }
         if (!hadOpenOverlay) {
           const nextTab =
@@ -263,6 +304,79 @@ export function DashboardShell({
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  useEffect(() => {
+    const handleBack = (): boolean => {
+      // Priority 1: topmost Radix modal / dialog / popover / select / dropdown
+      const openFloating = document.querySelector(
+        '[data-slot="alert-dialog-content"][data-state="open"],' +
+          '[data-slot="dialog-content"][data-state="open"],' +
+          '[data-slot="popover-content"][data-state="open"],' +
+          '[data-slot="select-content"][data-state="open"],' +
+          '[data-slot="dropdown-menu-content"][data-state="open"]'
+      );
+      if (openFloating) {
+        const target = document.activeElement ?? document;
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        return true;
+      }
+
+      // Priority 2: open Sheet drawers (most recently opened overlays)
+      const st = getHistoryStateObject();
+      if (capsuleOpenRef.current) {
+        capsuleOpenRef.current = false;
+        setCapsuleOpen(false);
+        if (st.piaogenOverlay === "capsule") {
+          window.history.back();
+        }
+        return true;
+      }
+      if (petOpenRef.current) {
+        petOpenRef.current = false;
+        setPetOpen(false);
+        if (st.piaogenOverlay === "pet") {
+          window.history.back();
+        }
+        return true;
+      }
+      if (chatOpenRef.current) {
+        chatOpenRef.current = false;
+        setChatOpen(false);
+        if (st.piaogenOverlay === "chat") {
+          window.history.back();
+        }
+        return true;
+      }
+
+      // Priority 3: non-home Tab
+      if (activeTabRef.current !== "overview") {
+        activeTabRef.current = "overview";
+        setActiveTab("overview");
+        window.scrollTo({ top: 0, behavior: "instant" });
+        if (st.piaogenTab) {
+          window.history.back();
+        }
+        return true;
+      }
+
+      // Root state: let native shell fall back to WebView history or double-back exit
+      return false;
+    };
+
+    window.__piaogenHandleBack = handleBack;
+    return () => {
+      if (window.__piaogenHandleBack === handleBack) {
+        delete window.__piaogenHandleBack;
+      }
+    };
+  }, []);
+
   const handleDataMutated = useCallback(() => {
     setRefreshSignal((s) => s + 1);
   }, []);
@@ -281,10 +395,10 @@ export function DashboardShell({
       setChatOpen(true);
       if (
         typeof window !== "undefined" &&
-        window.history.state?.piaogenOverlay !== "chat"
+        getHistoryStateObject().piaogenOverlay !== "chat"
       ) {
         window.history.pushState(
-          { ...(window.history.state ?? {}), piaogenOverlay: "chat" },
+          { ...getHistoryStateObject(), piaogenOverlay: "chat" },
           ""
         );
       }
@@ -309,10 +423,10 @@ export function DashboardShell({
       setPetOpen(true);
       if (
         typeof window !== "undefined" &&
-        window.history.state?.piaogenOverlay !== "pet"
+        getHistoryStateObject().piaogenOverlay !== "pet"
       ) {
         window.history.pushState(
-          { ...(window.history.state ?? {}), piaogenOverlay: "pet" },
+          { ...getHistoryStateObject(), piaogenOverlay: "pet" },
           ""
         );
       }
@@ -331,6 +445,34 @@ export function DashboardShell({
     }
   }
 
+  function openCapsuleSheet() {
+    setCapsuleMounted(true);
+    if (!capsuleOpen) {
+      setCapsuleOpen(true);
+      if (
+        typeof window !== "undefined" &&
+        getHistoryStateObject().piaogenOverlay !== "capsule"
+      ) {
+        window.history.pushState(
+          { ...getHistoryStateObject(), piaogenOverlay: "capsule" },
+          ""
+        );
+      }
+    }
+  }
+
+  function handleCapsuleOpenChange(nextOpen: boolean) {
+    setCapsuleOpen(nextOpen);
+    if (
+      !nextOpen &&
+      !handlingPopstateRef.current &&
+      typeof window !== "undefined" &&
+      window.history.state?.piaogenOverlay === "capsule"
+    ) {
+      window.history.back();
+    }
+  }
+
   function handleTabChange(nextTab: string) {
     if (nextTab === activeTab) {
       if (typeof window !== "undefined") {
@@ -343,17 +485,17 @@ export function DashboardShell({
       window.scrollTo({ top: 0, behavior: "instant" });
       if (!handlingPopstateRef.current) {
         if (nextTab === "overview") {
-          if (window.history.state?.piaogenTab) {
+          if (getHistoryStateObject().piaogenTab) {
             window.history.back();
           }
-        } else if (window.history.state?.piaogenTab) {
+        } else if (getHistoryStateObject().piaogenTab) {
           window.history.replaceState(
-            { ...(window.history.state ?? {}), piaogenTab: nextTab },
+            { ...getHistoryStateObject(), piaogenTab: nextTab },
             ""
           );
         } else {
           window.history.pushState(
-            { ...(window.history.state ?? {}), piaogenTab: nextTab },
+            { ...getHistoryStateObject(), piaogenTab: nextTab },
             ""
           );
         }
@@ -402,7 +544,7 @@ export function DashboardShell({
               : "border-b border-transparent"
         )}
       >
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:gap-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3.5 sm:h-16 sm:gap-4 sm:px-6">
           <Link
             href="/"
             className="hidden shrink-0 items-center gap-2.5 sm:flex"
@@ -417,7 +559,7 @@ export function DashboardShell({
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2 text-left sm:hidden"
+            className="flex min-w-0 shrink cursor-pointer items-center gap-2 text-left sm:hidden"
             aria-label="回到顶部"
           >
             {activeTab === "overview" && <BrandMark className="size-6 shrink-0" />}
@@ -459,14 +601,14 @@ export function DashboardShell({
             </nav>
           </LayoutGroup>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {isAiTab && chat.messages.length > 0 && !chat.loading && (
               <Button
                 type="button"
                 variant="ghost"
                 size="xs"
                 onClick={chat.clearChat}
-                className="gap-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground sm:hidden"
+                className="h-8 gap-1 rounded-full px-2 text-xs text-muted-foreground hover:text-foreground sm:hidden"
               >
                 <Trash2 className="size-3.5" />
                 清空
@@ -477,7 +619,7 @@ export function DashboardShell({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-9 rounded-full sm:hidden"
+                className="size-8 rounded-full sm:hidden"
                 onClick={() => void fetchDashboard()}
                 disabled={loading}
                 aria-label="刷新看板"
@@ -496,7 +638,7 @@ export function DashboardShell({
                   variant="outline"
                   size="sm"
                   className={cn(
-                    "relative h-9 rounded-full px-2.5 sm:px-3.5",
+                    "relative h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3.5 sm:text-sm",
                     petSummary?.urgent &&
                       "border-brand/50 bg-brand-soft/45 text-brand-deep hover:bg-brand-soft/70"
                   )}
@@ -525,6 +667,43 @@ export function DashboardShell({
                 </Button>
               </TooltipTrigger>
               <TooltipContent>妞妞驱虫记录</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={cn(
+                    "relative h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3.5 sm:text-sm",
+                    capsuleSummary?.active &&
+                      "border-brand/50 bg-brand-soft/45 text-brand-deep hover:bg-brand-soft/70"
+                  )}
+                  onClick={openCapsuleSheet}
+                  aria-label="闪灵胶囊"
+                >
+                  {capsuleSummary?.active ? (
+                    <>
+                      <span className="size-2 shrink-0 animate-pulse rounded-full bg-brand" />
+                      <span className="hidden max-w-[88px] truncate sm:inline">
+                        {capsuleSummary.active.title}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums sm:text-xs">
+                        {formatTimerClock(capsuleElapsedSec)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Timer className="size-3.5 text-muted-foreground" />
+                      <span>胶囊</span>
+                    </>
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {capsuleSummary?.active
+                  ? `进行中：${capsuleSummary.active.title}`
+                  : "闪灵胶囊"}
+              </TooltipContent>
             </Tooltip>
             <Button
               variant="outline"
@@ -786,6 +965,15 @@ export function DashboardShell({
           onOpenChange={handlePetOpenChange}
           initialSummary={petSummary}
           onSummaryChange={setPetSummary}
+        />
+      )}
+
+      {capsuleMounted && (
+        <FlashCapsuleSheet
+          open={capsuleOpen}
+          onOpenChange={handleCapsuleOpenChange}
+          initialSummary={capsuleSummary}
+          onSummaryChange={setCapsuleSummary}
         />
       )}
     </div>

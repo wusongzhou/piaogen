@@ -2146,7 +2146,7 @@ export function SettingsTab({
                         }))
                       }
                       placeholder="ccsvc@message.cmbchina.com"
-                      className="text-xs"
+                      className="text-base sm:text-xs"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -2163,7 +2163,7 @@ export function SettingsTab({
                         }))
                       }
                       placeholder="每日信用管家"
-                      className="text-xs"
+                      className="text-base sm:text-xs"
                     />
                   </div>
                 </div>
@@ -2202,7 +2202,7 @@ export function SettingsTab({
                         }))
                       }
                       placeholder="e-statement@creditcard.abchina.com.cn"
-                      className="text-xs"
+                      className="text-base sm:text-xs"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -2219,7 +2219,7 @@ export function SettingsTab({
                         }))
                       }
                       placeholder="金穗信用卡电子对账单"
-                      className="text-xs"
+                      className="text-base sm:text-xs"
                     />
                   </div>
                 </div>
@@ -2240,7 +2240,7 @@ export function SettingsTab({
                         abc_sync_days: e.target.value,
                       }))
                     }
-                    className="text-xs"
+                    className="text-base sm:text-xs"
                   />
                 </div>
               </div>

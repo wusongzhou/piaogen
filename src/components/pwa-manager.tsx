@@ -266,7 +266,7 @@ export function PwaManager() {
             animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: -10 }}
             transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
-            className="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-4"
+            className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex justify-center px-4"
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-[#3A3733] bg-[#141413]/95 px-3.5 py-1.5 text-xs font-medium text-[#FAF9F5] shadow-md backdrop-blur-md">
               <WifiOff className="size-3.5 text-brand" />

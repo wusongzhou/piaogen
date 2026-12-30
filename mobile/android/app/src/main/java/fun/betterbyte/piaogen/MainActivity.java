@@ -10,15 +10,44 @@ import android.webkit.URLUtil;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private static final long DOUBLE_BACK_EXIT_INTERVAL_MS = 2000L;
+    private long lastBackPressedAt = 0L;
+    private Toast exitToast;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView == null) {
+                    handleRootBackExit();
+                    return;
+                }
+                webView.evaluateJavascript(
+                    "(function(){try{return typeof window.__piaogenHandleBack==='function'?Boolean(window.__piaogenHandleBack()):false;}catch(e){return false;}})()",
+                    result -> {
+                        if ("true".equals(result)) {
+                            return;
+                        }
+                        if (webView.canGoBack()) {
+                            webView.goBack();
+                            return;
+                        }
+                        handleRootBackExit();
+                    }
+                );
+            }
+        });
 
         WindowInsetsControllerCompat insetsController = WindowCompat.getInsetsController(
             getWindow(),
@@ -65,9 +94,35 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void handleRootBackExit() {
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressedAt < DOUBLE_BACK_EXIT_INTERVAL_MS) {
+            if (exitToast != null) {
+                exitToast.cancel();
+            }
+            finish();
+            return;
+        }
+        lastBackPressedAt = now;
+        if (exitToast != null) {
+            exitToast.cancel();
+        }
+        exitToast = Toast.makeText(this, "再滑一次退出票根", Toast.LENGTH_SHORT);
+        exitToast.show();
+    }
+
     @Override
     public void onPause() {
         CookieManager.getInstance().flush();
         super.onPause();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (exitToast != null) {
+            exitToast.cancel();
+            exitToast = null;
+        }
+        super.onDestroy();
     }
 }

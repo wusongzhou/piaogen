@@ -81,3 +81,53 @@ export function nowChinaIso(): string {
 export function nowChinaDate(): string {
   return formatChinaDate(new Date());
 }
+
+const CHINA_INPUT_TS_RE =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:([+-]\d{2}:\d{2}|Z|z))?$/;
+
+/**
+ * Parse a timestamp string into canonical Beijing Time ISO-8601 (`YYYY-MM-DDTHH:mm:ss+08:00`).
+ * - Strings with an explicit timezone offset (`Z`/`±HH:MM`) are converted to Beijing Time.
+ * - Naive strings (e.g. from `<input type="datetime-local">`) are interpreted directly as Beijing Time.
+ * Returns `null` if invalid.
+ */
+export function parseChinaTimestamp(input: string): string | null {
+  const trimmed = input.trim();
+  const match = CHINA_INPUT_TS_RE.exec(trimmed);
+  if (!match) return null;
+
+  const [, yearStr, monthStr, dayStr, hourStr, minStr, secStr, tz] = match;
+  if (tz) {
+    const parsed = Date.parse(trimmed);
+    if (!Number.isFinite(parsed)) return null;
+    const iso = formatChinaIso(new Date(parsed));
+    return iso || null;
+  }
+
+  const y = Number(yearStr);
+  const m = Number(monthStr);
+  const d = Number(dayStr);
+  const hh = Number(hourStr);
+  const mm = Number(minStr);
+  const ss = Number(secStr ?? "0");
+
+  if (m < 1 || m > 12 || hh > 23 || mm > 59 || ss > 59) return null;
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+
+  return `${yearStr}-${monthStr}-${dayStr}T${hourStr}:${minStr}:${secStr ?? "00"}+08:00`;
+}
+
+/**
+ * Format a Date or timestamp string for `<input type="datetime-local">` in Beijing Time (`YYYY-MM-DDTHH:mm`).
+ */
+export function toChinaDateTimeLocal(d?: Date | string | null): string {
+  const iso = formatChinaIso(d);
+  return iso ? iso.slice(0, 16) : "";
+}
