@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parsePositiveIntId } from "@/lib/api/params";
 import {
   deletePetDewormingLog,
   getPetDewormingSummary,
@@ -13,8 +14,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    const logId = Number(id);
-    if (!Number.isInteger(logId) || logId <= 0) {
+    const logId = parsePositiveIntId(id);
+    if (!logId) {
       return NextResponse.json({ error: "无效的记录 ID" }, { status: 400 });
     }
 

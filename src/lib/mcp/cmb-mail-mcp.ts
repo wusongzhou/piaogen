@@ -1,5 +1,6 @@
 import { createSdkMcpServer, tool } from "@tencent-ai/agent-sdk";
 import { z } from "zod";
+import { roundMoney, roundRate } from "@/lib/billing";
 import {
   getDashboardStats,
   isRepaymentTransaction,
@@ -258,11 +259,9 @@ export function createCmbSyncMcpServer() {
           Number.isFinite(Number(tx.cnyAmount)) &&
           Number(tx.cnyAmount) > 0
         ) {
-          const cnyAmt = Math.round(Math.abs(Number(tx.cnyAmount)) * 100) / 100;
+          const cnyAmt = roundMoney(Math.abs(Number(tx.cnyAmount)));
           const rate =
-            absSettAmount > 0
-              ? Math.round((cnyAmt / absSettAmount) * 10000) / 10000
-              : null;
+            absSettAmount > 0 ? roundRate(cnyAmt / absSettAmount) : null;
           preparedTransactions.push({
             transDate: tx.transDate,
             transTime: tx.transTime ?? null,
@@ -282,7 +281,7 @@ export function createCmbSyncMcpServer() {
           });
         } else {
           const { rate, source } = await getRateToCny(settCurrency, tx.transDate);
-          const cnyAmt = Math.round(absSettAmount * rate * 100) / 100;
+          const cnyAmt = roundMoney(absSettAmount * rate);
           preparedTransactions.push({
             transDate: tx.transDate,
             transTime: tx.transTime ?? null,

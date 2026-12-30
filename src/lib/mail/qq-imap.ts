@@ -134,6 +134,24 @@ function createImapClient(cfg: ImapEnvConfig): ImapFlow {
   });
 }
 
+async function withInboxLock<T>(
+  cfg: ImapEnvConfig,
+  fn: (client: ImapFlow) => Promise<T>
+): Promise<T> {
+  const client = createImapClient(cfg);
+  try {
+    await client.connect();
+    const lock = await client.getMailboxLock("INBOX", { readOnly: true });
+    try {
+      return await fn(client);
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await client.logout().catch(() => undefined);
+  }
+}
+
 function cleanBillHtml(html: string, bank: BankCode): string {
   const $ = cheerio.load(html);
   $("script, style, img, svg, noscript, title, meta, link").remove();
@@ -265,11 +283,8 @@ export async function testImapConnection(): Promise<ImapTestResult> {
     };
   }
 
-  const client = createImapClient(cfg);
   try {
-    await client.connect();
-    const lock = await client.getMailboxLock("INBOX", { readOnly: true });
-    try {
+    return await withInboxLock(cfg, async (client) => {
       const totalInbox =
         typeof client.mailbox === "object" && client.mailbox
           ? client.mailbox.exists ?? 0
@@ -333,9 +348,7 @@ export async function testImapConnection(): Promise<ImapTestResult> {
         latestDate,
         sources: sourceResults,
       };
-    } finally {
-      lock.release();
-    }
+    });
   } catch (err) {
     return {
       ok: false,
@@ -347,8 +360,6 @@ export async function testImapConnection(): Promise<ImapTestResult> {
       sources: [],
       error: err instanceof Error ? err.message : "IMAP 连接失败",
     };
-  } finally {
-    await client.logout().catch(() => undefined);
   }
 }
 
@@ -375,41 +386,30 @@ export async function searchBillEmails(options?: {
   );
   if (sources.length === 0) return [];
 
-  const client = createImapClient(cfg);
-  try {
-    await client.connect();
-    const lock = await client.getMailboxLock("INBOX", { readOnly: true });
-    try {
-      const byUid = new Map<number, EmailSummaryItem>();
-      for (const source of sources) {
-        const lookbackDays = Math.max(baseDays, source.minLookbackDays);
-        const items = await searchSingleSourceInLock(
-          client,
-          source,
-          lookbackDays,
-          syncedSet,
-          includeSynced,
-          limit * 2
-        );
-        for (const item of items) {
-          if (!byUid.has(item.uid)) {
-            byUid.set(item.uid, item);
-          }
+  return withInboxLock(cfg, async (client) => {
+    const byUid = new Map<number, EmailSummaryItem>();
+    for (const source of sources) {
+      const lookbackDays = Math.max(baseDays, source.minLookbackDays);
+      const items = await searchSingleSourceInLock(
+        client,
+        source,
+        lookbackDays,
+        syncedSet,
+        includeSynced,
+        limit * 2
+      );
+      for (const item of items) {
+        if (!byUid.has(item.uid)) {
+          byUid.set(item.uid, item);
         }
       }
-
-      return Array.from(byUid.values())
-        .sort((a, b) => a.uid - b.uid)
-        .slice(0, limit);
-    } finally {
-      lock.release();
     }
-  } finally {
-    await client.logout().catch(() => undefined);
-  }
-}
 
-export const searchCmbBillEmails = searchBillEmails;
+    return Array.from(byUid.values())
+      .sort((a, b) => a.uid - b.uid)
+      .slice(0, limit);
+  });
+}
 
 export async function fetchAndCleanEmail(
   uid: number,
@@ -420,50 +420,41 @@ export async function fetchAndCleanEmail(
     throw new Error("未配置 QQ_EMAIL 或 QQ_IMAP_AUTH_CODE");
   }
 
-  const client = createImapClient(cfg);
-  try {
-    await client.connect();
-    const lock = await client.getMailboxLock("INBOX", { readOnly: true });
-    try {
-      const msg = await client.fetchOne(
-        String(uid),
-        { uid: true, source: true, envelope: true },
-        { uid: true }
-      );
-      if (!msg || !msg.source) {
-        throw new Error(`未找到 UID=${uid} 的邮件内容`);
-      }
-
-      const parsed = await simpleParser(msg.source);
-      const fromText =
-        parsed.from?.text ??
-        msg.envelope?.from?.map((f) => f.address ?? "").join(", ") ??
-        "";
-      const subject = parsed.subject ?? msg.envelope?.subject ?? "每日信用管家";
-      const bank: BankCode = bankHint ?? inferBankFromMetadata(fromText, subject);
-      const statementType: StatementType = bank === "abc" ? "monthly" : "daily";
-
-      const htmlStr = typeof parsed.html === "string" ? parsed.html : "";
-      const textStr = parsed.text ?? "";
-      const maxLen = bank === "abc" ? 35000 : 20000;
-      const cleanedText = htmlStr
-        ? cleanBillHtml(htmlStr, bank)
-        : textStr.replace(/\r\n/g, "\n").trim().slice(0, maxLen);
-
-      return {
-        uid,
-        messageId: parsed.messageId ?? msg.envelope?.messageId ?? null,
-        bank,
-        statementType,
-        subject,
-        date: formatChinaIso(parsed.date ?? msg.envelope?.date),
-        from: fromText,
-        cleanedText,
-      };
-    } finally {
-      lock.release();
+  return withInboxLock(cfg, async (client) => {
+    const msg = await client.fetchOne(
+      String(uid),
+      { uid: true, source: true, envelope: true },
+      { uid: true }
+    );
+    if (!msg || !msg.source) {
+      throw new Error(`未找到 UID=${uid} 的邮件内容`);
     }
-  } finally {
-    await client.logout().catch(() => undefined);
-  }
+
+    const parsed = await simpleParser(msg.source);
+    const fromText =
+      parsed.from?.text ??
+      msg.envelope?.from?.map((f) => f.address ?? "").join(", ") ??
+      "";
+    const subject = parsed.subject ?? msg.envelope?.subject ?? "每日信用管家";
+    const bank: BankCode = bankHint ?? inferBankFromMetadata(fromText, subject);
+    const statementType: StatementType = bank === "abc" ? "monthly" : "daily";
+
+    const htmlStr = typeof parsed.html === "string" ? parsed.html : "";
+    const textStr = parsed.text ?? "";
+    const maxLen = bank === "abc" ? 35000 : 20000;
+    const cleanedText = htmlStr
+      ? cleanBillHtml(htmlStr, bank)
+      : textStr.replace(/\r\n/g, "\n").trim().slice(0, maxLen);
+
+    return {
+      uid,
+      messageId: parsed.messageId ?? msg.envelope?.messageId ?? null,
+      bank,
+      statementType,
+      subject,
+      date: formatChinaIso(parsed.date ?? msg.envelope?.date),
+      from: fromText,
+      cleanedText,
+    };
+  });
 }

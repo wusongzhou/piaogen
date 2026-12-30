@@ -2,42 +2,34 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   LayoutDashboard,
   ListOrdered,
-  LogOut,
   PawPrint,
-  RefreshCw,
   Settings,
   Sparkles,
-  Timer,
-  Trash2,
-  AlertTriangle,
   X,
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { BrandMark } from "@/components/brand-mark";
 import { BeianLinks } from "@/components/beian-links";
+import { DashboardHeader } from "@/components/dashboard-header";
 import { RouteCurtainReveal } from "@/components/login-curtains";
 import { EASE_EDITORIAL, SPRING_PILL } from "@/components/motion-primitives";
 import { OverviewTab } from "@/components/overview-tab";
 import { useIsAppShell } from "@/lib/app-mode";
+import { nowChinaDate } from "@/lib/time";
 import { useBillChat } from "@/lib/use-bill-chat";
+import { useElapsedSeconds } from "@/lib/use-capsule-ticker";
 import {
-  formatTimerClock,
-  useElapsedSeconds,
-} from "@/lib/use-capsule-ticker";
+  useShellNavigation,
+  type ShellTab,
+} from "@/lib/use-shell-navigation";
 import { cn } from "@/lib/utils";
 import type {
   BankCode,
@@ -123,40 +115,23 @@ const FlashCapsuleSheet = dynamic(
 );
 
 function getCurrentMonthRange(): { startDate: string; endDate: string } {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
+  const today = nowChinaDate();
   return {
-    startDate: `${y}-${m}-01`,
-    endDate: `${y}-${m}-${d}`,
+    startDate: `${today.slice(0, 7)}-01`,
+    endDate: today,
   };
 }
 
-function getHistoryStateObject(): Record<string, unknown> {
-  if (typeof window === "undefined") return {};
-  const st = window.history.state;
-  return st && typeof st === "object" ? (st as Record<string, unknown>) : {};
-}
-
-declare global {
-  interface Window {
-    __piaogenHandleBack?: () => boolean;
-  }
-}
-
-const NAV_ITEMS = [
-  { key: "overview", label: "总览", shortLabel: "总览", Icon: LayoutDashboard },
-  { key: "transactions", label: "消费明细", shortLabel: "明细", Icon: ListOrdered },
-  { key: "settings", label: "设置", shortLabel: "设置", Icon: Settings },
-] as const;
-
-const MOBILE_NAV_ITEMS = [
+const MOBILE_NAV_ITEMS: ReadonlyArray<{
+  key: ShellTab;
+  shortLabel: string;
+  Icon: typeof LayoutDashboard;
+}> = [
   { key: "overview", shortLabel: "总览", Icon: LayoutDashboard },
   { key: "transactions", shortLabel: "明细", Icon: ListOrdered },
   { key: "ai", shortLabel: "AI 助手", Icon: Sparkles },
   { key: "settings", shortLabel: "设置", Icon: Settings },
-] as const;
+];
 
 interface DashboardShellProps {
   initialStats?: DashboardStats | null;
@@ -173,7 +148,19 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const router = useRouter();
   const isAppShell = useIsAppShell();
-  const [activeTab, setActiveTab] = useState("overview");
+  const {
+    activeTab,
+    handleTabChange,
+    chatOpen,
+    chatMounted,
+    petOpen,
+    petMounted,
+    capsuleOpen,
+    capsuleMounted,
+    openOverlay,
+    handleOverlayOpenChange,
+  } = useShellNavigation();
+
   const [rangeKey, setRangeKey] = useState("30");
   const [bankFilter, setBankFilter] = useState<BankCode | "all">("all");
   const [stats, setStats] = useState<DashboardStats | null>(initialStats);
@@ -186,25 +173,18 @@ export function DashboardShell({
   const [loading, setLoading] = useState(!initialStats);
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [syncTriggerKey, setSyncTriggerKey] = useState(0);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatMounted, setChatMounted] = useState(false);
-  const [petOpen, setPetOpen] = useState(false);
-  const [petMounted, setPetMounted] = useState(false);
-  const [capsuleOpen, setCapsuleOpen] = useState(false);
-  const [capsuleMounted, setCapsuleMounted] = useState(false);
   const [petBannerDismissed, setPetBannerDismissed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const hasInitialDataRef = useRef(Boolean(initialStats));
-  const handlingPopstateRef = useRef(false);
-  const activeTabRef = useRef(activeTab);
-  const chatOpenRef = useRef(chatOpen);
-  const petOpenRef = useRef(petOpen);
-  const capsuleOpenRef = useRef(capsuleOpen);
+  const dashboardAbortRef = useRef<AbortController | null>(null);
   const capsuleElapsedSec = useElapsedSeconds(
     capsuleSummary?.active?.started_at ?? null
   );
 
   const fetchDashboard = useCallback(async () => {
+    dashboardAbortRef.current?.abort();
+    const controller = new AbortController();
+    dashboardAbortRef.current = controller;
     setLoading(true);
     try {
       const sp = new URLSearchParams();
@@ -218,19 +198,34 @@ export function DashboardShell({
       if (bankFilter !== "all") {
         sp.set("bank", bankFilter);
       }
-      const res = await fetch(`/api/dashboard?${sp.toString()}`);
+      const res = await fetch(`/api/dashboard?${sp.toString()}`, {
+        signal: controller.signal,
+      });
       if (res.status === 401) {
         router.push("/login");
         return;
       }
       if (!res.ok) return;
       const data = await res.json();
+      if (dashboardAbortRef.current !== controller) return;
       setStats(data.stats ?? null);
       setEnv(data.env ?? null);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
     } finally {
-      setLoading(false);
+      if (dashboardAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, [rangeKey, bankFilter, router]);
+
+  useEffect(() => {
+    return () => {
+      dashboardAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (hasInitialDataRef.current) {
@@ -255,128 +250,6 @@ export function DashboardShell({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  useEffect(() => {
-    activeTabRef.current = activeTab;
-    chatOpenRef.current = chatOpen;
-    petOpenRef.current = petOpen;
-    capsuleOpenRef.current = capsuleOpen;
-  }, [activeTab, chatOpen, petOpen, capsuleOpen]);
-
-  useEffect(() => {
-    const onPopState = (event: PopStateEvent) => {
-      handlingPopstateRef.current = true;
-      try {
-        const st = (event.state ?? {}) as {
-          piaogenOverlay?: string;
-          piaogenTab?: string;
-        };
-        const hadOpenOverlay =
-          chatOpenRef.current || petOpenRef.current || capsuleOpenRef.current;
-        if (chatOpenRef.current && st.piaogenOverlay !== "chat") {
-          setChatOpen(false);
-        }
-        if (petOpenRef.current && st.piaogenOverlay !== "pet") {
-          setPetOpen(false);
-        }
-        if (capsuleOpenRef.current && st.piaogenOverlay !== "capsule") {
-          setCapsuleOpen(false);
-        }
-        if (!hadOpenOverlay) {
-          const nextTab =
-            st.piaogenTab === "transactions" ||
-            st.piaogenTab === "settings" ||
-            st.piaogenTab === "ai"
-              ? st.piaogenTab
-              : "overview";
-          if (nextTab !== activeTabRef.current) {
-            setActiveTab(nextTab);
-            window.scrollTo({ top: 0, behavior: "instant" });
-          }
-        }
-      } finally {
-        queueMicrotask(() => {
-          handlingPopstateRef.current = false;
-        });
-      }
-    };
-
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
-
-  useEffect(() => {
-    const handleBack = (): boolean => {
-      // Priority 1: topmost Radix modal / dialog / popover / select / dropdown
-      const openFloating = document.querySelector(
-        '[data-slot="alert-dialog-content"][data-state="open"],' +
-          '[data-slot="dialog-content"][data-state="open"],' +
-          '[data-slot="popover-content"][data-state="open"],' +
-          '[data-slot="select-content"][data-state="open"],' +
-          '[data-slot="dropdown-menu-content"][data-state="open"]'
-      );
-      if (openFloating) {
-        const target = document.activeElement ?? document;
-        target.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "Escape",
-            code: "Escape",
-            bubbles: true,
-            cancelable: true,
-          })
-        );
-        return true;
-      }
-
-      // Priority 2: open Sheet drawers (most recently opened overlays)
-      const st = getHistoryStateObject();
-      if (capsuleOpenRef.current) {
-        capsuleOpenRef.current = false;
-        setCapsuleOpen(false);
-        if (st.piaogenOverlay === "capsule") {
-          window.history.back();
-        }
-        return true;
-      }
-      if (petOpenRef.current) {
-        petOpenRef.current = false;
-        setPetOpen(false);
-        if (st.piaogenOverlay === "pet") {
-          window.history.back();
-        }
-        return true;
-      }
-      if (chatOpenRef.current) {
-        chatOpenRef.current = false;
-        setChatOpen(false);
-        if (st.piaogenOverlay === "chat") {
-          window.history.back();
-        }
-        return true;
-      }
-
-      // Priority 3: non-home Tab
-      if (activeTabRef.current !== "overview") {
-        activeTabRef.current = "overview";
-        setActiveTab("overview");
-        window.scrollTo({ top: 0, behavior: "instant" });
-        if (st.piaogenTab) {
-          window.history.back();
-        }
-        return true;
-      }
-
-      // Root state: let native shell fall back to WebView history or double-back exit
-      return false;
-    };
-
-    window.__piaogenHandleBack = handleBack;
-    return () => {
-      if (window.__piaogenHandleBack === handleBack) {
-        delete window.__piaogenHandleBack;
-      }
-    };
-  }, []);
-
   const handleDataMutated = useCallback(() => {
     setRefreshSignal((s) => s + 1);
   }, []);
@@ -387,120 +260,6 @@ export function DashboardShell({
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
-  }
-
-  function openChatSheet() {
-    setChatMounted(true);
-    if (!chatOpen) {
-      setChatOpen(true);
-      if (
-        typeof window !== "undefined" &&
-        getHistoryStateObject().piaogenOverlay !== "chat"
-      ) {
-        window.history.pushState(
-          { ...getHistoryStateObject(), piaogenOverlay: "chat" },
-          ""
-        );
-      }
-    }
-  }
-
-  function handleChatOpenChange(nextOpen: boolean) {
-    setChatOpen(nextOpen);
-    if (
-      !nextOpen &&
-      !handlingPopstateRef.current &&
-      typeof window !== "undefined" &&
-      window.history.state?.piaogenOverlay === "chat"
-    ) {
-      window.history.back();
-    }
-  }
-
-  function openPetSheet() {
-    setPetMounted(true);
-    if (!petOpen) {
-      setPetOpen(true);
-      if (
-        typeof window !== "undefined" &&
-        getHistoryStateObject().piaogenOverlay !== "pet"
-      ) {
-        window.history.pushState(
-          { ...getHistoryStateObject(), piaogenOverlay: "pet" },
-          ""
-        );
-      }
-    }
-  }
-
-  function handlePetOpenChange(nextOpen: boolean) {
-    setPetOpen(nextOpen);
-    if (
-      !nextOpen &&
-      !handlingPopstateRef.current &&
-      typeof window !== "undefined" &&
-      window.history.state?.piaogenOverlay === "pet"
-    ) {
-      window.history.back();
-    }
-  }
-
-  function openCapsuleSheet() {
-    setCapsuleMounted(true);
-    if (!capsuleOpen) {
-      setCapsuleOpen(true);
-      if (
-        typeof window !== "undefined" &&
-        getHistoryStateObject().piaogenOverlay !== "capsule"
-      ) {
-        window.history.pushState(
-          { ...getHistoryStateObject(), piaogenOverlay: "capsule" },
-          ""
-        );
-      }
-    }
-  }
-
-  function handleCapsuleOpenChange(nextOpen: boolean) {
-    setCapsuleOpen(nextOpen);
-    if (
-      !nextOpen &&
-      !handlingPopstateRef.current &&
-      typeof window !== "undefined" &&
-      window.history.state?.piaogenOverlay === "capsule"
-    ) {
-      window.history.back();
-    }
-  }
-
-  function handleTabChange(nextTab: string) {
-    if (nextTab === activeTab) {
-      if (typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
-      return;
-    }
-    setActiveTab(nextTab);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "instant" });
-      if (!handlingPopstateRef.current) {
-        if (nextTab === "overview") {
-          if (getHistoryStateObject().piaogenTab) {
-            window.history.back();
-          }
-        } else if (getHistoryStateObject().piaogenTab) {
-          window.history.replaceState(
-            { ...getHistoryStateObject(), piaogenTab: nextTab },
-            ""
-          );
-        } else {
-          window.history.pushState(
-            { ...getHistoryStateObject(), piaogenTab: nextTab },
-            ""
-          );
-        }
-      }
-    }
   }
 
   function handleQuickSync() {
@@ -516,15 +275,6 @@ export function DashboardShell({
 
   const isAiTab = activeTab === "ai";
 
-  const mobileTitle =
-    activeTab === "transactions"
-      ? "消费明细"
-      : activeTab === "ai"
-        ? "AI 助手"
-        : activeTab === "settings"
-          ? "设置"
-          : "票根";
-
   return (
     <div
       className={cn(
@@ -533,211 +283,25 @@ export function DashboardShell({
       )}
     >
       <RouteCurtainReveal />
-      {/* Header: borderless until the page scrolls, like anthropic.com */}
-      <header
-        className={cn(
-          "sticky top-0 z-30 shrink-0 bg-background/85 pt-safe backdrop-blur-md transition-[border-color] duration-300 select-none",
-          scrolled
-            ? "border-b border-border/80"
-            : isAiTab
-              ? "border-b border-border/80 sm:border-transparent"
-              : "border-b border-transparent"
-        )}
-      >
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3.5 sm:h-16 sm:gap-4 sm:px-6">
-          <Link
-            href="/"
-            className="hidden shrink-0 items-center gap-2.5 sm:flex"
-            aria-label="票根"
-          >
-            <BrandMark className="size-7" />
-            <span className="font-serif text-[22px] font-medium tracking-tight text-foreground">
-              票根
-            </span>
-          </Link>
 
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            className="flex min-w-0 shrink cursor-pointer items-center gap-2 text-left sm:hidden"
-            aria-label="回到顶部"
-          >
-            {activeTab === "overview" && <BrandMark className="size-6 shrink-0" />}
-            {isAiTab && <Sparkles className="size-4 shrink-0 text-brand-deep" />}
-            <span className="truncate font-serif text-[19px] font-medium tracking-tight text-foreground">
-              {mobileTitle}
-            </span>
-          </button>
-
-          <LayoutGroup id="header-nav">
-            <nav
-              aria-label="主导航"
-              className="hidden h-full items-stretch gap-6 sm:flex"
-            >
-              {NAV_ITEMS.map(({ key, label }) => {
-                const active = activeTab === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => handleTabChange(key)}
-                    className={`relative cursor-pointer text-[15px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset ${
-                      active
-                        ? "text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {label}
-                    {active && (
-                      <motion.span
-                        layoutId="header-nav-underline"
-                        transition={SPRING_PILL}
-                        className="absolute inset-x-0 bottom-0 h-[2px] bg-foreground"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-          </LayoutGroup>
-
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            {isAiTab && chat.messages.length > 0 && !chat.loading && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={chat.clearChat}
-                className="h-8 gap-1 rounded-full px-2 text-xs text-muted-foreground hover:text-foreground sm:hidden"
-              >
-                <Trash2 className="size-3.5" />
-                清空
-              </Button>
-            )}
-            {activeTab === "overview" && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 rounded-full sm:hidden"
-                onClick={() => void fetchDashboard()}
-                disabled={loading}
-                aria-label="刷新看板"
-              >
-                <RefreshCw
-                  className={cn(
-                    "size-4 text-muted-foreground",
-                    loading && "animate-spin text-brand-deep"
-                  )}
-                />
-              </Button>
-            )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    "relative h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3.5 sm:text-sm",
-                    petSummary?.urgent &&
-                      "border-brand/50 bg-brand-soft/45 text-brand-deep hover:bg-brand-soft/70"
-                  )}
-                  onClick={openPetSheet}
-                  aria-label="妞妞驱虫记录"
-                >
-                  <PawPrint
-                    className={cn(
-                      "size-3.5",
-                      petSummary?.urgent ? "text-brand-deep" : "text-muted-foreground"
-                    )}
-                  />
-                  <span>妞妞</span>
-                  {petSummary?.urgent && (
-                    <Badge
-                      size="sm"
-                      className="h-4 bg-brand px-1.5 text-[10px] leading-none text-white tabular-nums"
-                    >
-                      {petSummary.urgent.daysRemaining < 0
-                        ? "超期"
-                        : petSummary.urgent.daysRemaining === 0
-                          ? "今天"
-                          : `${petSummary.urgent.daysRemaining}天`}
-                    </Badge>
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>妞妞驱虫记录</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    "relative h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3.5 sm:text-sm",
-                    capsuleSummary?.active &&
-                      "border-brand/50 bg-brand-soft/45 text-brand-deep hover:bg-brand-soft/70"
-                  )}
-                  onClick={openCapsuleSheet}
-                  aria-label="闪灵胶囊"
-                >
-                  {capsuleSummary?.active ? (
-                    <>
-                      <span className="size-2 shrink-0 animate-pulse rounded-full bg-brand" />
-                      <span className="hidden max-w-[88px] truncate sm:inline">
-                        {capsuleSummary.active.title}
-                      </span>
-                      <span className="font-mono text-[11px] tabular-nums sm:text-xs">
-                        {formatTimerClock(capsuleElapsedSec)}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Timer className="size-3.5 text-muted-foreground" />
-                      <span>胶囊</span>
-                    </>
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {capsuleSummary?.active
-                  ? `进行中：${capsuleSummary.active.title}`
-                  : "闪灵胶囊"}
-              </TooltipContent>
-            </Tooltip>
-            <Button
-              variant="outline"
-              size="sm"
-              className="hidden h-9 rounded-full px-3.5 sm:inline-flex"
-              onClick={openChatSheet}
-            >
-              <Sparkles className="size-3.5 text-brand-deep" />
-              <span>AI 账单助手</span>
-            </Button>
-            {env?.accessPasswordEnabled && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="hidden size-9 rounded-full sm:inline-flex"
-                    onClick={handleLogout}
-                    aria-label="退出登录"
-                  >
-                    <LogOut className="size-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>退出登录</TooltipContent>
-              </Tooltip>
-            )}
-          </div>
-        </div>
-        {loading && stats && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-brand-soft/60">
-            <div className="animate-top-bar h-full w-1/3 rounded-full bg-brand" />
-          </div>
-        )}
-      </header>
+      <DashboardHeader
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        scrolled={scrolled}
+        loading={loading}
+        hasStats={Boolean(stats)}
+        env={env}
+        petSummary={petSummary}
+        capsuleSummary={capsuleSummary}
+        capsuleElapsedSec={capsuleElapsedSec}
+        canClearChat={chat.messages.length > 0 && !chat.loading}
+        onClearChat={chat.clearChat}
+        onRefreshDashboard={() => void fetchDashboard()}
+        onOpenPet={() => openOverlay("pet")}
+        onOpenCapsule={() => openOverlay("capsule")}
+        onOpenChat={() => openOverlay("chat")}
+        onLogout={handleLogout}
+      />
 
       <main
         className={cn(
@@ -816,7 +380,7 @@ export function DashboardShell({
                     type="button"
                     size="xs"
                     className="rounded-full px-3"
-                    onClick={openPetSheet}
+                    onClick={() => openOverlay("pet")}
                   >
                     去打卡
                   </Button>
@@ -890,7 +454,6 @@ export function DashboardShell({
         </AnimatePresence>
       </main>
 
-      {/* Editorial footer (desktop web only; hidden on mobile and app shell) */}
       {!isAppShell && (
         <footer className="hidden border-t border-border/70 sm:block">
           <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-10 sm:flex-row sm:px-6">
@@ -903,7 +466,6 @@ export function DashboardShell({
         </footer>
       )}
 
-      {/* Mobile Bottom Tab Bar */}
       <LayoutGroup id="mobile-nav">
         <nav
           aria-label="移动端主导航"
@@ -953,7 +515,7 @@ export function DashboardShell({
       {chatMounted && (
         <AiChatSheet
           open={chatOpen}
-          onOpenChange={handleChatOpenChange}
+          onOpenChange={(next) => handleOverlayOpenChange("chat", next)}
           codebuddyReady={Boolean(env?.codebuddyKeyConfigured)}
           chat={chat}
         />
@@ -962,7 +524,7 @@ export function DashboardShell({
       {petMounted && (
         <PetDewormingSheet
           open={petOpen}
-          onOpenChange={handlePetOpenChange}
+          onOpenChange={(next) => handleOverlayOpenChange("pet", next)}
           initialSummary={petSummary}
           onSummaryChange={setPetSummary}
         />
@@ -971,7 +533,7 @@ export function DashboardShell({
       {capsuleMounted && (
         <FlashCapsuleSheet
           open={capsuleOpen}
-          onOpenChange={handleCapsuleOpenChange}
+          onOpenChange={(next) => handleOverlayOpenChange("capsule", next)}
           initialSummary={capsuleSummary}
           onSummaryChange={setCapsuleSummary}
         />

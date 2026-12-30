@@ -17,11 +17,6 @@ export type BankCode = "cmb" | "abc";
 export type StatementType = "daily" | "monthly";
 export type FxSource = "bank_settled" | "estimated" | "manual";
 
-export const BANK_LABELS: Record<BankCode, string> = {
-  cmb: "招商银行",
-  abc: "农业银行",
-};
-
 export const BANK_SHORT_LABELS: Record<BankCode, string> = {
   cmb: "招行",
   abc: "农行",

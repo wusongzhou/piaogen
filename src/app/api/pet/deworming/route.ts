@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { readJsonBody } from "@/lib/api/params";
 import {
   createPetDewormingLog,
   getPetDewormingSummary,
@@ -40,8 +41,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const raw = await req.json();
-    const parsed = createSchema.safeParse(raw);
+    const bodyRes = await readJsonBody(req);
+    if (!bodyRes.ok) return bodyRes.response;
+    const parsed = createSchema.safeParse(bodyRes.data);
     if (!parsed.success) {
       const msg = parsed.error.issues[0]?.message || "参数格式有误";
       return NextResponse.json({ error: msg }, { status: 400 });

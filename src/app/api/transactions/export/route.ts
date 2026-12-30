@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseTransactionFilterParams } from "@/lib/api/params";
+import { FX_SOURCE_LABELS } from "@/lib/billing";
 import { listAllFilteredTransactions } from "@/lib/db";
 import { nowChinaDate } from "@/lib/time";
-import { BANK_SHORT_LABELS, type BankCode } from "@/lib/types";
+import { BANK_SHORT_LABELS } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -13,29 +15,11 @@ function csvCell(val: string | number | null | undefined): string {
   return s;
 }
 
-const FX_SOURCE_LABELS: Record<string, string> = {
-  bank_settled: "银行实结",
-  estimated: "参考汇率估算",
-  manual: "手动校准",
-};
-
 export async function GET(req: NextRequest) {
   try {
-    const sp = req.nextUrl.searchParams;
-    const bankParam = sp.get("bank");
-    const bank: BankCode | "all" =
-      bankParam === "cmb" || bankParam === "abc" ? bankParam : "all";
-    const rows = listAllFilteredTransactions({
-      startDate: sp.get("startDate"),
-      endDate: sp.get("endDate"),
-      bank,
-      category: sp.get("category"),
-      channel: sp.get("channel"),
-      cardLast4: sp.get("cardLast4"),
-      keyword: sp.get("keyword"),
-      sortBy: sp.get("sortBy") === "amount" ? "amount" : "trans_date",
-      sortDir: sp.get("sortDir") === "asc" ? "asc" : "desc",
-    });
+    const rows = listAllFilteredTransactions(
+      parseTransactionFilterParams(req.nextUrl.searchParams)
+    );
 
     const header = [
       "银行",

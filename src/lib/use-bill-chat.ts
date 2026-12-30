@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatTurnMessage } from "@/lib/agent/chat-service";
+import { consumeSseStream } from "@/lib/sse-client";
+import { useCopyFeedback } from "@/lib/use-copy-feedback";
 import type { AiUsageStats } from "@/lib/types";
 
 export interface DisplayChatMessage extends ChatTurnMessage {
@@ -47,43 +49,26 @@ export function useBillChat({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeTool, setActiveTool] = useState<string | null>(null);
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
+  const { copiedKey: copiedIdx, copy, reset: resetCopied } = useCopyFeedback<number>();
   const onChatCompletedRef = useRef(onChatCompleted);
 
   useEffect(() => {
     onChatCompletedRef.current = onChatCompleted;
   }, [onChatCompleted]);
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  const copyMessage = useCallback(async (idx: number, text: string) => {
-    try {
-      await navigator.clipboard?.writeText(text);
-      setCopiedIdx(idx);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedIdx(null);
-      }, 1800);
-    } catch {
-      // Ignore clipboard permission errors
-    }
-  }, []);
+  const copyMessage = useCallback(
+    async (idx: number, text: string) => {
+      await copy(idx, text);
+    },
+    [copy]
+  );
 
   const clearChat = useCallback(() => {
     if (loading) return;
     setMessages([]);
     setActiveTool(null);
-    setCopiedIdx(null);
-  }, [loading]);
+    resetCopied();
+  }, [loading, resetCopied]);
 
   const askQuestion = useCallback(
     async (questionText: string) => {
@@ -110,67 +95,55 @@ export function useBillChat({
           body: JSON.stringify({ question: q, history: historySnapshot }),
         });
 
-        if (!res.body) {
-          throw new Error("未收到流式响应");
-        }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split("\n\n");
-          buffer = frames.pop() ?? "";
-
-          for (const frame of frames) {
-            const line = frame.split("\n").find((l) => l.startsWith("data: "));
-            if (!line) continue;
-            try {
-              const evt = JSON.parse(line.slice(6)) as {
-                type: string;
-                tool?: string;
-                text?: string;
-                usage?: AiUsageStats;
-                message?: string;
-              };
-              if (evt.type === "tool_use" && evt.tool) {
-                setActiveTool(evt.tool);
-              } else if (evt.type === "text" || evt.type === "done") {
-                setActiveTool(null);
-                setMessages((prev) => {
-                  const next = [...prev];
-                  const last = next[next.length - 1];
-                  if (last && last.role === "assistant") {
-                    next[next.length - 1] = {
-                      role: "assistant",
-                      content: evt.text ?? last.content,
-                      usage: evt.usage ?? last.usage,
-                    };
-                  }
-                  return next;
-                });
-                if (evt.type === "done") {
-                  onChatCompletedRef.current?.();
-                }
-              } else if (evt.type === "error") {
-                setActiveTool(null);
-                setMessages((prev) => {
-                  const next = [...prev];
-                  next[next.length - 1] = {
-                    role: "assistant",
-                    content: `请求出错：${evt.message ?? "未知错误"}`,
-                  };
-                  return next;
-                });
-              }
-            } catch {
-              // ignore malformed sse frame
-            }
+        if (!res.ok) {
+          let errMsg = `请求失败（HTTP ${res.status}）`;
+          try {
+            const errBody = (await res.json()) as { error?: string };
+            if (errBody?.error) errMsg = errBody.error;
+          } catch {
+            // ignore non-json error response
           }
+          throw new Error(errMsg);
         }
+
+        await consumeSseStream<{
+          type: string;
+          tool?: string;
+          text?: string;
+          usage?: AiUsageStats;
+          message?: string;
+        }>(res, (evt) => {
+          if (evt.type === "tool_use" && evt.tool) {
+            setActiveTool(evt.tool);
+          } else if (evt.type === "text" || evt.type === "done") {
+            setActiveTool(null);
+            setMessages((prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (last && last.role === "assistant") {
+                next[next.length - 1] = {
+                  role: "assistant",
+                  content: evt.text ?? last.content,
+                  usage: evt.usage ?? last.usage,
+                };
+              }
+              return next;
+            });
+            if (evt.type === "done") {
+              onChatCompletedRef.current?.();
+            }
+          } else if (evt.type === "error") {
+            setActiveTool(null);
+            setMessages((prev) => {
+              const next = [...prev];
+              next[next.length - 1] = {
+                role: "assistant",
+                content: `请求出错：${evt.message ?? "未知错误"}`,
+              };
+              return next;
+            });
+          }
+        });
       } catch (err) {
         setMessages((prev) => {
           const next = [...prev];

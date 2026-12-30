@@ -82,6 +82,37 @@ export function nowChinaDate(): string {
   return formatChinaDate(new Date());
 }
 
+/**
+ * Current Beijing Time clock (`HH:mm:ss`).
+ */
+export function nowChinaTime(): string {
+  return nowChinaIso().slice(11, 19);
+}
+
+/**
+ * Shift a `YYYY-MM-DD` date string by `deltaDays` calendar days using UTC math
+ * to avoid local timezone drift. Returns `""` if input is invalid.
+ */
+export function shiftDateStr(dateStr: string, deltaDays: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !Number.isFinite(deltaDays)) {
+    return "";
+  }
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return Number.isNaN(dt.getTime()) ? "" : dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Signed calendar-day difference (`toDate - fromDate`) for `YYYY-MM-DD` strings.
+ */
+export function diffCalendarDays(fromDate: string, toDate: string): number {
+  const [fy, fm, fd] = fromDate.split("-").map(Number);
+  const [ty, tm, td] = toDate.split("-").map(Number);
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  return Math.round((toUtc - fromUtc) / 86400000);
+}
+
 const CHINA_INPUT_TS_RE =
   /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:([+-]\d{2}:\d{2}|Z|z))?$/;
 

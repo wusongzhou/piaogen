@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { formatTokens, formatUsd } from "@/lib/billing";
 import {
   formatToolLabel,
   PRESET_QUESTIONS,
@@ -166,13 +167,13 @@ export function AiChatPanel({
                         {m.usage ? (
                           <>
                             {m.usage.model ?? "SDK 默认"} ·{" "}
-                            {m.usage.inputTokens.toLocaleString("zh-CN")} in /{" "}
-                            {m.usage.outputTokens.toLocaleString("zh-CN")} out
+                            {formatTokens(m.usage.inputTokens)} in /{" "}
+                            {formatTokens(m.usage.outputTokens)} out
                             {m.usage.cacheReadTokens > 0
-                              ? ` / ${m.usage.cacheReadTokens.toLocaleString("zh-CN")} cache`
+                              ? ` / ${formatTokens(m.usage.cacheReadTokens)} cache`
                               : ""}
                             {m.usage.costUsd > 0
-                              ? ` · $${m.usage.costUsd < 0.01 ? m.usage.costUsd.toFixed(4) : m.usage.costUsd.toFixed(3)}`
+                              ? ` · ${formatUsd(m.usage.costUsd)}`
                               : ""}
                           </>
                         ) : null}

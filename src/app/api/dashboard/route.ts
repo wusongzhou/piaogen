@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseBankFilter } from "@/lib/api/params";
 import { getDashboardStats } from "@/lib/db";
 import { getEnvReadiness } from "@/lib/env";
-import type { BankCode } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +12,7 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get("endDate");
     const daysParam = searchParams.get("days");
     const days = daysParam && daysParam !== "all" ? Number(daysParam) : null;
-    const bankParam = searchParams.get("bank");
-    const bank: BankCode | "all" =
-      bankParam === "cmb" || bankParam === "abc" ? bankParam : "all";
+    const bank = parseBankFilter(searchParams.get("bank"));
 
     const stats = getDashboardStats({
       startDate: startDate || null,

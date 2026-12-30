@@ -1,4 +1,5 @@
 import { getCachedFxRate, saveCachedFxRate } from "@/lib/db";
+import { nowChinaDate } from "@/lib/time";
 
 const FALLBACK_RATES_TO_CNY: Record<string, number> = {
   USD: 7.25,
@@ -19,7 +20,7 @@ function normalizeDate(transDate: string): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
     return trimmed;
   }
-  return new Date().toISOString().slice(0, 10);
+  return nowChinaDate();
 }
 
 async function fetchJsonWithTimeout(url: string): Promise<unknown> {

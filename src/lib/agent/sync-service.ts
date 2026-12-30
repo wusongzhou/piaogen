@@ -1,5 +1,9 @@
 import { query } from "@tencent-ai/agent-sdk";
 import {
+  buildAgentQueryOptions,
+  extractAiUsageStats,
+} from "@/lib/agent/sdk-runner";
+import {
   createSyncRun,
   finishSyncRun,
   getSettings,
@@ -20,10 +24,6 @@ declare global {
 
 export function isSyncRunning(): boolean {
   return Boolean(globalThis.__cmbSyncRunning);
-}
-
-function nowIso(): string {
-  return nowChinaIso();
 }
 
 export async function runCmbBillSync(options: {
@@ -83,7 +83,7 @@ export async function runCmbBillSync(options: {
     emit({
       type: "status",
       message: `启动 CodeBuddy Agent SDK${configuredModel ? `（指定模型：${configuredModel}）` : "（使用 SDK 默认模型）"}，准备检索已启用银行的信用卡账单邮件（基准回溯 ${days} 天）...`,
-      timestamp: nowIso(),
+      timestamp: nowChinaIso(),
     });
 
     ensureCodebuddyChinaEnv();
@@ -140,20 +140,13 @@ export async function runCmbBillSync(options: {
 
     const response = query({
       prompt,
-      options: {
-        cwd: process.cwd(),
-        ...(configuredModel ? { model: configuredModel } : {}),
-        mcpServers: {
-          [SYNC_MCP_SERVER_NAME]: mcpServer,
-        },
-        tools: [],
+      options: buildAgentQueryOptions({
+        model: configuredModel,
+        mcpServerName: SYNC_MCP_SERVER_NAME,
+        mcpServer,
         allowedTools: SYNC_ALLOWED_TOOLS,
-        permissionMode: "bypassPermissions",
-        allowDangerouslySkipPermissions: true,
-        settingSources: [],
-        persistSession: false,
         maxTurns: 40,
-      },
+      }),
     });
 
     for await (const msg of response) {
@@ -163,7 +156,7 @@ export async function runCmbBillSync(options: {
           emit({
             type: "status",
             message: `已连接模型：${msg.model}${msg.codebuddy_code_version ? `（CLI v${msg.codebuddy_code_version}）` : ""}`,
-            timestamp: nowIso(),
+            timestamp: nowChinaIso(),
           });
         }
       } else if (msg.type === "assistant") {
@@ -176,7 +169,7 @@ export async function runCmbBillSync(options: {
               type: "tool_use",
               tool: block.name,
               input: block.input,
-              timestamp: nowIso(),
+              timestamp: nowChinaIso(),
             });
             if (block.name.endsWith("read_cmb_email_content")) {
               emailsFound += 1;
@@ -193,21 +186,12 @@ export async function runCmbBillSync(options: {
             emit({
               type: "assistant",
               text: finalSummary,
-              timestamp: nowIso(),
+              timestamp: nowChinaIso(),
             });
           }
         }
       } else if (msg.type === "result") {
-        usageStats = {
-          model: resolvedModel,
-          inputTokens: msg.usage?.input_tokens ?? 0,
-          outputTokens: msg.usage?.output_tokens ?? 0,
-          cacheReadTokens: msg.usage?.cache_read_input_tokens ?? 0,
-          cacheCreationTokens: msg.usage?.cache_creation_input_tokens ?? 0,
-          costUsd: msg.total_cost_usd ?? 0,
-          durationMs: msg.duration_ms ?? 0,
-          numTurns: msg.num_turns ?? 0,
-        };
+        usageStats = extractAiUsageStats(msg, resolvedModel);
         if (msg.subtype === "success" && msg.result) {
           finalSummary = msg.result;
         } else if (msg.is_error) {
@@ -251,7 +235,7 @@ export async function runCmbBillSync(options: {
       transactionsSaved,
       summary: summaryText,
       usage: usageStats,
-      timestamp: nowIso(),
+      timestamp: nowChinaIso(),
     });
 
     return {
@@ -266,7 +250,7 @@ export async function runCmbBillSync(options: {
     emit({
       type: "error",
       message,
-      timestamp: nowIso(),
+      timestamp: nowChinaIso(),
     });
     finishSyncRun(runId, {
       status: "error",

@@ -108,6 +108,7 @@
   html {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
+    scrollbar-gutter: stable;
   }
   html,
   body {
@@ -121,6 +122,11 @@
     background: #F0DCD3;
     color: #141413;
   }
+}
+
+html body[data-scroll-locked] {
+  margin-right: 0 !important;
+  padding-right: 0 !important;
 }
 
 .pt-safe {

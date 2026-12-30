@@ -17,6 +17,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { Reveal } from "@/components/motion-primitives";
+import { formatMoney } from "@/lib/billing";
 import type { DashboardStats } from "@/lib/types";
 
 const CHART_COLORS = [
@@ -38,14 +39,6 @@ const dailyChartConfig = {
     color: "var(--chart-1)",
   },
 } satisfies ChartConfig;
-
-function formatMoney(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "--";
-  return n.toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
 
 export function OverviewCharts({ stats }: { stats: DashboardStats | null }) {
   const categoryChartConfig: ChartConfig = Object.fromEntries(

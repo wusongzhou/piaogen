@@ -1,4 +1,8 @@
 import { query } from "@tencent-ai/agent-sdk";
+import {
+  buildAgentQueryOptions,
+  extractAiUsageStats,
+} from "@/lib/agent/sdk-runner";
 import { getSettings, recordAiUsage } from "@/lib/db";
 import { ensureCodebuddyChinaEnv, hasCodebuddyAuth } from "@/lib/env";
 import { nowChinaDate } from "@/lib/time";
@@ -56,20 +60,13 @@ ${historyText ? `近期对话上下文：\n${historyText}\n\n` : ""}用户当前
 
   const response = query({
     prompt,
-    options: {
-      cwd: process.cwd(),
-      ...(configuredModel ? { model: configuredModel } : {}),
-      mcpServers: {
-        [ANALYTICS_MCP_SERVER_NAME]: mcpServer,
-      },
-      tools: [],
+    options: buildAgentQueryOptions({
+      model: configuredModel,
+      mcpServerName: ANALYTICS_MCP_SERVER_NAME,
+      mcpServer,
       allowedTools: ANALYTICS_ALLOWED_TOOLS,
-      permissionMode: "bypassPermissions",
-      allowDangerouslySkipPermissions: true,
-      settingSources: [],
-      persistSession: false,
       maxTurns: 12,
-    },
+    }),
   });
 
   for await (const msg of response) {
@@ -90,16 +87,7 @@ ${historyText ? `近期对话上下文：\n${historyText}\n\n` : ""}用户当前
         }
       }
     } else if (msg.type === "result") {
-      usageStats = {
-        model: resolvedModel,
-        inputTokens: msg.usage?.input_tokens ?? 0,
-        outputTokens: msg.usage?.output_tokens ?? 0,
-        cacheReadTokens: msg.usage?.cache_read_input_tokens ?? 0,
-        cacheCreationTokens: msg.usage?.cache_creation_input_tokens ?? 0,
-        costUsd: msg.total_cost_usd ?? 0,
-        durationMs: msg.duration_ms ?? 0,
-        numTurns: msg.num_turns ?? 0,
-      };
+      usageStats = extractAiUsageStats(msg, resolvedModel);
       if (msg.subtype === "success" && msg.result && !finalAnswer) {
         finalAnswer = msg.result;
         params.onText(msg.result);

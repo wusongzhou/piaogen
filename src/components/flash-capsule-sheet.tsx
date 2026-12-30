@@ -1,44 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import {
-  Check,
-  Pencil,
-  Play,
-  Plus,
-  Square,
-  Timer,
-  Trash2,
-} from "lucide-react";
+import { Play, Plus, Square, Timer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { CapsuleEditDialog } from "@/components/capsule/capsule-edit-dialog";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  computeQuickDurationRange,
+  defaultManualRange,
+  formatDayLabel,
+  QUICK_DURATIONS,
+} from "@/components/capsule/capsule-helpers";
+import {
+  CapsuleTimeline,
+  type CapsuleDayGroup,
+} from "@/components/capsule/capsule-timeline";
+import { EASE_EDITORIAL } from "@/components/motion-primitives";
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -56,14 +36,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { EASE_EDITORIAL } from "@/components/motion-primitives";
-import {
-  formatChinaDate,
-  formatChinaDateTime,
-  nowChinaDate,
-  parseChinaTimestamp,
-  toChinaDateTimeLocal,
-} from "@/lib/time";
+import { nowChinaDate, parseChinaTimestamp } from "@/lib/time";
 import {
   formatDurationLabel,
   formatTimerClock,
@@ -73,58 +46,6 @@ import { cn } from "@/lib/utils";
 import type { FlashCapsuleRecord, FlashCapsuleSummary } from "@/lib/types";
 
 type RecordMode = "live" | "manual";
-
-const QUICK_DURATIONS: ReadonlyArray<{ label: string; minutes: number }> = [
-  { label: "15分", minutes: 15 },
-  { label: "30分", minutes: 30 },
-  { label: "1小时", minutes: 60 },
-  { label: "2小时", minutes: 120 },
-];
-
-function getYesterdayDateStr(todayStr: string): string {
-  const [y, m, d] = todayStr.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d - 1));
-  return formatChinaDate(dt);
-}
-
-function formatDayLabel(dateStr: string, todayStr: string): string {
-  if (dateStr === todayStr) return "今天";
-  if (dateStr === getYesterdayDateStr(todayStr)) return "昨天";
-  return dateStr;
-}
-
-function formatTimeRange(startedAt: string, endedAt: string | null): string {
-  if (!endedAt) return `开始于 ${startedAt.slice(11, 16)}`;
-  const startDay = startedAt.slice(0, 10);
-  const endDay = endedAt.slice(0, 10);
-  if (startDay === endDay) {
-    return `${startedAt.slice(11, 16)} – ${endedAt.slice(11, 16)}`;
-  }
-  return `${formatChinaDateTime(startedAt, { includeYear: false })} – ${formatChinaDateTime(endedAt, { includeYear: false })}`;
-}
-
-function defaultManualRange(): { start: string; end: string } {
-  const now = new Date();
-  const halfHourAgo = new Date(now.getTime() - 30 * 60 * 1000);
-  return {
-    start: toChinaDateTimeLocal(halfHourAgo),
-    end: toChinaDateTimeLocal(now),
-  };
-}
-
-function computeQuickDurationRange(
-  manualEnd: string,
-  minutes: number
-): { start: string; end: string } {
-  const endIso = parseChinaTimestamp(manualEnd);
-  const endMs = endIso ? Date.parse(endIso) : new Date().getTime();
-  const endDate = new Date(endMs);
-  const startDate = new Date(endMs - minutes * 60 * 1000);
-  return {
-    start: toChinaDateTimeLocal(startDate),
-    end: toChinaDateTimeLocal(endDate),
-  };
-}
 
 interface FlashCapsuleSheetProps {
   open: boolean;
@@ -143,13 +64,12 @@ export function FlashCapsuleSheet({
     initialSummary
   );
   const [records, setRecords] = useState<FlashCapsuleRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const [mode, setMode] = useState<RecordMode>("live");
   const [title, setTitle] = useState("");
   const [tag, setTag] = useState("");
-  const [manualStart, setManualStart] = useState(() => defaultManualRange().start);
-  const [manualEnd, setManualEnd] = useState(() => defaultManualRange().end);
+  const [manualRange, setManualRange] = useState(defaultManualRange);
 
   const [selectedFilterTag, setSelectedFilterTag] = useState<string | null>(
     null
@@ -161,19 +81,40 @@ export function FlashCapsuleSheet({
   const [editingRecord, setEditingRecord] = useState<FlashCapsuleRecord | null>(
     null
   );
-  const [editTitle, setEditTitle] = useState("");
-  const [editTag, setEditTag] = useState("");
-  const [editStart, setEditStart] = useState("");
-  const [editEnd, setEditEnd] = useState("");
-  const [savingEdit, setSavingEdit] = useState(false);
-
   const [deletingRecord, setDeletingRecord] =
     useState<FlashCapsuleRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const modeRef = useRef(mode);
+  const titleRef = useRef(title);
+  const deletingRef = useRef(deleting);
+
   useEffect(() => {
-    if (!open) return;
+    modeRef.current = mode;
+    titleRef.current = title;
+    deletingRef.current = deleting;
+  }, [mode, title, deleting]);
+
+  useEffect(() => {
     let cancelled = false;
+    if (!open) {
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setEditingRecord(null);
+        if (!deletingRef.current) setDeletingRecord(null);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (modeRef.current === "manual" && titleRef.current.trim() === "") {
+        setManualRange(defaultManualRange());
+      }
+    });
+
     fetch("/api/capsules")
       .then((res) => res.json())
       .then((data) => {
@@ -217,7 +158,7 @@ export function FlashCapsuleSheet({
     });
   }, [records, effectiveFilterTag]);
 
-  const groupedRecords = useMemo(() => {
+  const groupedRecords = useMemo<CapsuleDayGroup[]>(() => {
     const todayStr = activeSummary?.today ?? nowChinaDate();
     const map = new Map<string, FlashCapsuleRecord[]>();
     for (const rec of finishedRecords) {
@@ -237,8 +178,8 @@ export function FlashCapsuleSheet({
   }, [finishedRecords, activeSummary]);
 
   const manualDurationPreview = useMemo(() => {
-    const startIso = parseChinaTimestamp(manualStart);
-    const endIso = parseChinaTimestamp(manualEnd);
+    const startIso = parseChinaTimestamp(manualRange.start);
+    const endIso = parseChinaTimestamp(manualRange.end);
     if (!startIso || !endIso) {
       return { valid: false, label: "请选择有效时间", invalidOrder: false };
     }
@@ -257,7 +198,7 @@ export function FlashCapsuleSheet({
       label: `时长 ${formatDurationLabel(diffSec)}`,
       invalidOrder: false,
     };
-  }, [manualStart, manualEnd]);
+  }, [manualRange]);
 
   function applyServerState(data: {
     summary?: FlashCapsuleSummary;
@@ -275,16 +216,12 @@ export function FlashCapsuleSheet({
   function handleModeChange(nextMode: RecordMode) {
     setMode(nextMode);
     if (nextMode === "manual") {
-      const next = defaultManualRange();
-      setManualStart(next.start);
-      setManualEnd(next.end);
+      setManualRange(defaultManualRange());
     }
   }
 
   function applyQuickDuration(minutes: number) {
-    const next = computeQuickDurationRange(manualEnd, minutes);
-    setManualEnd(next.end);
-    setManualStart(next.start);
+    setManualRange((prev) => computeQuickDurationRange(prev.end, minutes));
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -312,8 +249,8 @@ export function FlashCapsuleSheet({
           : {
               title: cleanTitle,
               tag: tag.trim() || null,
-              startedAt: manualStart,
-              endedAt: manualEnd,
+              startedAt: manualRange.start,
+              endedAt: manualRange.end,
             };
 
       const res = await fetch("/api/capsules", {
@@ -331,12 +268,12 @@ export function FlashCapsuleSheet({
       setTitle("");
       setTag("");
       if (mode === "manual") {
-        const next = defaultManualRange();
-        setManualStart(next.start);
-        setManualEnd(next.end);
+        setManualRange(defaultManualRange());
         toast.success("已保存一条闪灵胶囊");
       } else {
-        toast.success(activeCapsule ? "已结束上一条并开始新计时" : "已开始计时");
+        toast.success(
+          activeCapsule ? "已结束上一条并开始新计时" : "已开始计时"
+        );
       }
     } catch {
       toast.error("网络请求失败，请稍后重试");
@@ -391,70 +328,6 @@ export function FlashCapsuleSheet({
       toast.error("网络请求失败，请稍后重试");
     } finally {
       setRestartingId(null);
-    }
-  }
-
-  function openEditDialog(rec: FlashCapsuleRecord) {
-    setEditingRecord(rec);
-    setEditTitle(rec.title);
-    setEditTag(rec.tag ?? "");
-    setEditStart(toChinaDateTimeLocal(rec.started_at));
-    setEditEnd(rec.ended_at ? toChinaDateTimeLocal(rec.ended_at) : "");
-  }
-
-  async function handleSaveEdit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingRecord || savingEdit) return;
-    const cleanTitle = editTitle.trim();
-    if (!cleanTitle) {
-      toast.error("事项内容不能为空");
-      return;
-    }
-
-    const startIso = parseChinaTimestamp(editStart);
-    if (!startIso) {
-      toast.error("开始时间格式有误");
-      return;
-    }
-
-    let endIso: string | null = null;
-    if (editEnd.trim()) {
-      const parsedEnd = parseChinaTimestamp(editEnd);
-      if (!parsedEnd) {
-        toast.error("结束时间格式有误");
-        return;
-      }
-      if (Date.parse(parsedEnd) < Date.parse(startIso)) {
-        toast.error("结束时间不能早于开始时间");
-        return;
-      }
-      endIso = parsedEnd;
-    }
-
-    setSavingEdit(true);
-    try {
-      const res = await fetch(`/api/capsules/${editingRecord.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: cleanTitle,
-          tag: editTag.trim() || null,
-          startedAt: editStart,
-          endedAt: endIso ? editEnd : null,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "更新胶囊失败");
-        return;
-      }
-      applyServerState(data);
-      setEditingRecord(null);
-      toast.success("已更新胶囊记录");
-    } catch {
-      toast.error("网络请求失败，请稍后重试");
-    } finally {
-      setSavingEdit(false);
     }
   }
 
@@ -668,7 +541,7 @@ export function FlashCapsuleSheet({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="space-y-2.5">
                   <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="capsule-start" className="text-xs">
                       开始时间
@@ -676,8 +549,13 @@ export function FlashCapsuleSheet({
                     <Input
                       id="capsule-start"
                       type="datetime-local"
-                      value={manualStart}
-                      onChange={(e) => setManualStart(e.target.value)}
+                      value={manualRange.start}
+                      onChange={(e) =>
+                        setManualRange((prev) => ({
+                          ...prev,
+                          start: e.target.value,
+                        }))
+                      }
                       className="h-9 min-w-0 max-w-full rounded-xl text-base tabular-nums sm:text-xs"
                       required
                     />
@@ -689,8 +567,13 @@ export function FlashCapsuleSheet({
                     <Input
                       id="capsule-end"
                       type="datetime-local"
-                      value={manualEnd}
-                      onChange={(e) => setManualEnd(e.target.value)}
+                      value={manualRange.end}
+                      onChange={(e) =>
+                        setManualRange((prev) => ({
+                          ...prev,
+                          end: e.target.value,
+                        }))
+                      }
                       className="h-9 min-w-0 max-w-full rounded-xl text-base tabular-nums sm:text-xs"
                       required
                     />
@@ -723,357 +606,45 @@ export function FlashCapsuleSheet({
             </Button>
           </form>
 
-          {/* Timeline section */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-serif text-sm font-medium text-foreground">
-                胶囊记录
-              </h3>
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                今日 {activeSummary?.todayCount ?? 0} 条 ·{" "}
-                {activeSummary?.todayDurationSec
-                  ? formatDurationLabel(activeSummary.todayDurationSec)
-                  : "0分钟"}
-              </span>
-            </div>
-
-            {historicalTags.length > 0 && (
-              <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
-                <button
-                  type="button"
-                  onClick={() => setSelectedFilterTag(null)}
-                  className={cn(
-                    "shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-[11px] transition-colors",
-                    effectiveFilterTag === null
-                      ? "border-brand/50 bg-brand-soft font-medium text-brand-deep"
-                      : "border-border bg-card text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  全部
-                </button>
-                {historicalTags.map((item) => {
-                  const selected = effectiveFilterTag === item;
-                  return (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() =>
-                        setSelectedFilterTag(selected ? null : item)
-                      }
-                      className={cn(
-                        "shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-[11px] transition-colors",
-                        selected
-                          ? "border-brand/50 bg-brand-soft font-medium text-brand-deep"
-                          : "border-border bg-card text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {item}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {loading && finishedRecords.length === 0 ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
-                <Spinner className="size-3.5" />
-                加载记录中...
-              </div>
-            ) : groupedRecords.length === 0 ? (
-              <Empty className="bg-card/50 py-8">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Timer />
-                  </EmptyMedia>
-                  <EmptyTitle className="text-sm">
-                    {effectiveFilterTag
-                      ? `「${effectiveFilterTag}」暂无记录`
-                      : "还没有封装的闪灵胶囊"}
-                  </EmptyTitle>
-                  <EmptyDescription className="text-xs">
-                    {effectiveFilterTag
-                      ? "切换标签查看其他记录"
-                      : "在上方开始计时或补录一条"}
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <div className="space-y-4">
-                {groupedRecords.map((group) => (
-                  <div key={group.date} className="space-y-2">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span className="font-medium text-foreground/80">
-                        {group.label}
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {group.items.length} 条
-                      </span>
-                    </div>
-
-                    <div className="space-y-2">
-                      {group.items.map((rec) => (
-                        <motion.div
-                          key={rec.id}
-                          layout
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
-                          className="flex items-start justify-between gap-2.5 rounded-xl border border-border/80 bg-card px-3.5 py-2.5"
-                        >
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-sm font-medium text-foreground">
-                                {rec.title}
-                              </span>
-                              {rec.tag && (
-                                <Badge
-                                  variant="secondary"
-                                  className="rounded-full px-2 py-0 text-[10px]"
-                                >
-                                  {rec.tag}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-                              <span className="text-muted-foreground">
-                                {formatTimeRange(rec.started_at, rec.ended_at)}
-                              </span>
-                              <span className="font-medium text-brand-deep">
-                                {formatDurationLabel(rec.duration_sec)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1 sm:gap-0.5">
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  disabled={restartingId !== null}
-                                  onClick={() => void handleRestart(rec)}
-                                  className="size-8 rounded-full text-muted-foreground hover:text-brand-deep sm:size-6"
-                                  aria-label="再来一次"
-                                >
-                                  {restartingId === rec.id ? (
-                                    <Spinner className="size-3.5 sm:size-3" />
-                                  ) : (
-                                    <Play className="size-3.5 sm:size-3" />
-                                  )}
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>再来一次</TooltipContent>
-                            </Tooltip>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  onClick={() => openEditDialog(rec)}
-                                  className="size-8 rounded-full text-muted-foreground hover:text-foreground sm:size-6"
-                                  aria-label="编辑该条记录"
-                                >
-                                  <Pencil className="size-3.5 sm:size-3" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>编辑</TooltipContent>
-                            </Tooltip>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  onClick={() => setDeletingRecord(rec)}
-                                  className="size-8 rounded-full text-muted-foreground hover:text-destructive sm:size-6"
-                                  aria-label="删除该条记录"
-                                >
-                                  <Trash2 className="size-3.5 sm:size-3" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>删除</TooltipContent>
-                            </Tooltip>
-                          </div>
-                        </motion.div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <CapsuleTimeline
+            todayCount={activeSummary?.todayCount ?? 0}
+            todayDurationSec={activeSummary?.todayDurationSec ?? 0}
+            historicalTags={historicalTags}
+            effectiveFilterTag={effectiveFilterTag}
+            onSelectFilterTag={setSelectedFilterTag}
+            loading={loading}
+            finishedCount={finishedRecords.length}
+            groupedRecords={groupedRecords}
+            restartingId={restartingId}
+            onRestart={(rec) => void handleRestart(rec)}
+            onEdit={setEditingRecord}
+            onDelete={setDeletingRecord}
+          />
         </div>
       </SheetContent>
 
-      {/* Edit Dialog */}
-      <Dialog
-        open={Boolean(editingRecord)}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen && !savingEdit) setEditingRecord(null);
-        }}
-      >
-        <DialogContent className="rounded-2xl border-border bg-card max-sm:top-auto max-sm:right-0 max-sm:bottom-0 max-sm:left-0 max-sm:max-h-[85dvh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:overflow-y-auto max-sm:rounded-t-3xl max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:max-w-md">
-          <div
-            aria-hidden="true"
-            className="mx-auto -mt-2 mb-1 h-1 w-10 rounded-full bg-border sm:hidden"
-          />
-          <DialogHeader className="text-left">
-            <DialogTitle className="font-serif font-medium">
-              编辑胶囊记录
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              编辑胶囊记录
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleSaveEdit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-capsule-title" className="text-xs">
-                事项
-              </Label>
-              <Input
-                id="edit-capsule-title"
-                value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
-                className="h-9 rounded-xl text-base sm:text-sm"
-                maxLength={80}
-                required
-              />
-            </div>
+      <CapsuleEditDialog
+        open={open}
+        record={editingRecord}
+        historicalTags={historicalTags}
+        onClose={() => setEditingRecord(null)}
+        onSaved={applyServerState}
+      />
 
-            <div className="space-y-2">
-              <Label htmlFor="edit-capsule-tag" className="text-xs">
-                标签（可选）
-              </Label>
-              <Input
-                id="edit-capsule-tag"
-                value={editTag}
-                onChange={(e) => setEditTag(e.target.value)}
-                placeholder="留空则无标签"
-                className="h-9 rounded-xl text-base sm:text-sm"
-                maxLength={24}
-              />
-              {historicalTags.length > 0 && (
-                <ToggleGroup
-                  type="single"
-                  spacing={1}
-                  value={
-                    historicalTags.includes(editTag.trim())
-                      ? editTag.trim()
-                      : ""
-                  }
-                  onValueChange={(v) => setEditTag(v)}
-                  className="flex flex-wrap justify-start"
-                >
-                  {historicalTags.map((item) => (
-                    <ToggleGroupItem
-                      key={item}
-                      value={item}
-                      variant="outline"
-                      size="xs"
-                      className="h-6 rounded-full px-2.5 text-[11px] data-[state=on]:border-brand/50 data-[state=on]:bg-brand-soft data-[state=on]:text-brand-deep"
-                    >
-                      {item}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="min-w-0 space-y-1.5">
-                <Label htmlFor="edit-capsule-start" className="text-xs">
-                  开始时间
-                </Label>
-                <Input
-                  id="edit-capsule-start"
-                  type="datetime-local"
-                  value={editStart}
-                  onChange={(e) => setEditStart(e.target.value)}
-                  className="h-9 min-w-0 max-w-full rounded-xl text-base tabular-nums sm:text-xs"
-                  required
-                />
-              </div>
-              <div className="min-w-0 space-y-1.5">
-                <Label htmlFor="edit-capsule-end" className="text-xs">
-                  结束时间
-                </Label>
-                <Input
-                  id="edit-capsule-end"
-                  type="datetime-local"
-                  value={editEnd}
-                  onChange={(e) => setEditEnd(e.target.value)}
-                  className="h-9 min-w-0 max-w-full rounded-xl text-base tabular-nums sm:text-xs"
-                />
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={savingEdit}
-                onClick={() => setEditingRecord(null)}
-              >
-                取消
-              </Button>
-              <Button type="submit" disabled={savingEdit}>
-                {savingEdit ? (
-                  <>
-                    <Spinner className="size-3.5" />
-                    保存中...
-                  </>
-                ) : (
-                  <>
-                    <Check className="size-3.5" />
-                    保存修改
-                  </>
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation */}
-      <AlertDialog
-        open={Boolean(deletingRecord)}
+      <ConfirmDeleteDialog
+        open={open && Boolean(deletingRecord)}
         onOpenChange={(nextOpen) => {
           if (!nextOpen && !deleting) setDeletingRecord(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认删除这条胶囊记录？</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deletingRecord
-                ? `即将删除「${deletingRecord.title}」的记录，删除后无法恢复。`
-                : "删除后无法恢复。"}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmDelete();
-              }}
-            >
-              {deleting ? (
-                <>
-                  <Spinner className="size-3.5" />
-                  删除中...
-                </>
-              ) : (
-                "确认删除"
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="确认删除这条胶囊记录？"
+        description={
+          deletingRecord
+            ? `即将删除「${deletingRecord.title}」的记录，删除后无法恢复。`
+            : "删除后无法恢复。"
+        }
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </Sheet>
   );
 }

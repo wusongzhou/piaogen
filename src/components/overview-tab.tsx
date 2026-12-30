@@ -30,6 +30,12 @@ import {
   staggerContainerVariants,
 } from "@/components/motion-primitives";
 import { PageHeader } from "@/components/page-header";
+import { EditorialSection } from "@/components/shared/editorial-section";
+import { TxAmount } from "@/components/shared/tx-amount";
+import {
+  BANK_FILTER_OPTIONS,
+  formatMoney,
+} from "@/lib/billing";
 import { cn } from "@/lib/utils";
 import { BANK_SHORT_LABELS, type BankCode, type DashboardStats } from "@/lib/types";
 
@@ -86,50 +92,6 @@ const MOBILE_RANGE_PILLS = [
   { value: "all", label: "全部" },
 ] as const;
 
-function formatMoney(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "--";
-  return n.toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
-/** Borderless editorial section: hairline on top, serif heading, calm description. */
-function Section({
-  title,
-  description,
-  action,
-  className,
-  children,
-}: {
-  title: string;
-  description?: string;
-  action?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Reveal className={className}>
-      <section className="border-t border-border pt-5 sm:pt-8">
-        <div className="mb-3.5 flex items-end justify-between gap-4 sm:mb-7">
-          <div>
-            <h3 className="font-serif text-lg font-medium tracking-tight text-foreground sm:text-2xl">
-              {title}
-            </h3>
-            {description && (
-              <p className="mt-1 text-xs text-muted-foreground sm:mt-1.5 sm:text-sm">
-                {description}
-              </p>
-            )}
-          </div>
-          {action}
-        </div>
-        {children}
-      </section>
-    </Reveal>
-  );
-}
-
 function Stat({
   label,
   caption,
@@ -152,20 +114,6 @@ function Stat({
         {caption}
       </p>
     </motion.div>
-  );
-}
-
-const BANK_OPTIONS: Array<{ value: BankCode | "all"; label: string }> = [
-  { value: "all", label: "全部银行" },
-  { value: "cmb", label: "招行" },
-  { value: "abc", label: "农行" },
-];
-
-function isCreditTx(transType: string): boolean {
-  return (
-    transType.includes("退") ||
-    transType.includes("返现") ||
-    transType.includes("冲正")
   );
 }
 
@@ -234,30 +182,7 @@ export function OverviewTab({
           ))}
         </div>
 
-        <div className="grid gap-x-16 gap-y-14 lg:grid-cols-12">
-          <section className="border-t border-border pt-8 lg:col-span-7">
-            <div className="mb-7">
-              <Skeleton className="h-7 w-32" />
-            </div>
-            <Skeleton className="h-[240px] w-full rounded-xl sm:h-[300px]" />
-          </section>
-          <section className="border-t border-border pt-8 lg:col-span-5">
-            <div className="mb-7">
-              <Skeleton className="h-7 w-32" />
-            </div>
-            <div className="flex h-[200px] items-center justify-center">
-              <Skeleton className="size-44 rounded-full" />
-            </div>
-            <div className="mt-6 space-y-3">
-              {Array.from({ length: 4 }).map((_, idx) => (
-                <div key={idx} className="flex items-center justify-between">
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="h-4 w-10" />
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
+        <OverviewChartsSkeleton />
       </div>
     );
   }
@@ -335,7 +260,7 @@ export function OverviewTab({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {BANK_OPTIONS.map((opt) => {
+          {BANK_FILTER_OPTIONS.map((opt) => {
             const active = bankFilter === opt.value;
             return (
               <button
@@ -414,7 +339,7 @@ export function OverviewTab({
               <SelectValue placeholder="银行来源" />
             </SelectTrigger>
             <SelectContent>
-              {BANK_OPTIONS.map((opt) => (
+              {BANK_FILTER_OPTIONS.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>
                   {opt.label}
                 </SelectItem>
@@ -526,7 +451,7 @@ export function OverviewTab({
           <OverviewCharts stats={stats} />
 
           <div className="grid gap-x-16 gap-y-8 sm:gap-y-14 lg:grid-cols-12">
-            <Section
+            <EditorialSection
               title="支付渠道"
               className="lg:col-span-5"
             >
@@ -553,9 +478,9 @@ export function OverviewTab({
                   </div>
                 ))}
               </div>
-            </Section>
+            </EditorialSection>
 
-            <Section
+            <EditorialSection
               title="近期消费"
               className="lg:col-span-7"
               action={
@@ -571,59 +496,43 @@ export function OverviewTab({
               }
             >
               <ul className="divide-y divide-border/70">
-                {(stats?.recentTransactions ?? []).map((tx) => {
-                  const credit = isCreditTx(tx.trans_type);
-                  const isEstimated =
-                    Boolean(tx.original_currency) && tx.fx_source === "estimated";
-                  return (
-                    <li
-                      key={tx.id}
-                      onClick={onJumpToTransactions}
-                      className="-mx-2 flex cursor-pointer items-center justify-between gap-4 rounded-xl px-2 py-3.5 transition-colors active:bg-secondary/50 sm:mx-0 sm:cursor-default sm:rounded-none sm:px-0 sm:active:bg-transparent"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-[15px] font-medium text-foreground">
-                            {tx.merchant}
-                          </span>
-                          <Badge
-                            variant="outline"
-                            size="sm"
-                            className="shrink-0"
-                          >
-                            {tx.category}
-                          </Badge>
-                        </div>
-                        <p className="mt-1 truncate text-xs text-muted-foreground">
-                          {BANK_SHORT_LABELS[tx.bank] ?? "招行"} ·{" "}
-                          {tx.trans_date}
-                          {tx.trans_time ? ` ${tx.trans_time}` : ""} ·{" "}
-                          {tx.channel ?? "直接消费"}
-                          {tx.card_last4 ? ` · 尾号${tx.card_last4}` : ""}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <div
-                          className={cn(
-                            "font-serif text-lg tabular-nums",
-                            credit ? "text-sage" : "text-foreground"
-                          )}
+                {(stats?.recentTransactions ?? []).map((tx) => (
+                  <li
+                    key={tx.id}
+                    onClick={onJumpToTransactions}
+                    className="-mx-2 flex cursor-pointer items-center justify-between gap-4 rounded-xl px-2 py-3.5 transition-colors active:bg-secondary/50 sm:mx-0 sm:cursor-default sm:rounded-none sm:px-0 sm:active:bg-transparent"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[15px] font-medium text-foreground">
+                          {tx.merchant}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          size="sm"
+                          className="shrink-0"
                         >
-                          {credit ? "+" : "-"}
-                          {isEstimated ? "≈ " : ""}¥
-                          {formatMoney(Math.abs(tx.amount))}
-                        </div>
-                        {tx.original_currency && tx.original_amount != null && (
-                          <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                            {tx.original_currency} {tx.original_amount.toFixed(2)}
-                          </div>
-                        )}
+                          {tx.category}
+                        </Badge>
                       </div>
-                    </li>
-                  );
-                })}
+                      <p className="mt-1 truncate text-xs text-muted-foreground">
+                        {BANK_SHORT_LABELS[tx.bank] ?? "招行"} ·{" "}
+                        {tx.trans_date}
+                        {tx.trans_time ? ` ${tx.trans_time}` : ""} ·{" "}
+                        {tx.channel ?? "直接消费"}
+                        {tx.card_last4 ? ` · 尾号${tx.card_last4}` : ""}
+                      </p>
+                    </div>
+                    <TxAmount
+                      tx={tx}
+                      showDebitSign
+                      className="shrink-0"
+                      amountClassName="font-serif text-lg tabular-nums"
+                    />
+                  </li>
+                ))}
               </ul>
-            </Section>
+            </EditorialSection>
           </div>
         </div>
       )}

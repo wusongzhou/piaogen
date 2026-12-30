@@ -4,25 +4,23 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpDown,
   Download,
-  Pencil,
-  ReceiptText,
   Search,
   SlidersHorizontal,
-  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  AnimatedNumber,
+  TypewriterText,
+} from "@/components/motion-primitives";
+import { PageHeader } from "@/components/page-header";
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
+import { TransactionEditDialog } from "@/components/transactions/transaction-edit-dialog";
+import { TransactionsPagination } from "@/components/transactions/transactions-pagination";
+import {
+  TransactionsTable,
+  type TransactionDateGroup,
+} from "@/components/transactions/transactions-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -32,32 +30,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { DateRangePicker } from "@/components/ui/date-picker";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -65,72 +38,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-  AnimatedNumber,
-  TypewriterText,
-} from "@/components/motion-primitives";
-import { PageHeader } from "@/components/page-header";
+import { formatMoney, isCreditTransaction } from "@/lib/billing";
 import {
   BANK_SHORT_LABELS,
   BILL_CATEGORIES,
   type BankCode,
   type TransactionRecord,
 } from "@/lib/types";
-
-function isCreditTx(transType: string): boolean {
-  return (
-    transType.includes("退") ||
-    transType.includes("返现") ||
-    transType.includes("冲正")
-  );
-}
-
-const FX_SOURCE_LABELS: Record<string, string> = {
-  estimated: "参考汇率估算",
-  manual: "已手动校准",
-  bank_settled: "银行实结",
-};
-
-function getPageNumbers(
-  current: number,
-  totalPages: number
-): (number | "ellipsis")[] {
-  if (totalPages <= 5) {
-    return Array.from({ length: totalPages }, (_, i) => i + 1);
-  }
-  const pages = new Set<number>([1, totalPages]);
-  for (
-    let p = Math.max(1, current - 1);
-    p <= Math.min(totalPages, current + 1);
-    p++
-  ) {
-    pages.add(p);
-  }
-  const sorted = Array.from(pages).sort((a, b) => a - b);
-  const result: (number | "ellipsis")[] = [];
-  for (let i = 0; i < sorted.length; i++) {
-    if (i > 0 && sorted[i] - sorted[i - 1] > 1) {
-      result.push("ellipsis");
-    }
-    result.push(sorted[i]);
-  }
-  return result;
-}
 
 interface TransactionsTabProps {
   refreshSignal: number;
@@ -167,11 +82,6 @@ export function TransactionsTab({
   }>({ banks: [], categories: [], channels: [], cards: [] });
 
   const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null);
-  const [editMerchant, setEditMerchant] = useState("");
-  const [editCategory, setEditCategory] = useState("其他");
-  const [editNote, setEditNote] = useState("");
-  const [editCnyAmount, setEditCnyAmount] = useState("");
-  const [saving, setSaving] = useState(false);
   const [deletingTx, setDeletingTx] = useState<TransactionRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -193,7 +103,18 @@ export function TransactionsTab({
       }
       return params.toString();
     },
-    [keyword, bank, category, channel, cardLast4, startDate, endDate, sortBy, sortDir, page]
+    [
+      keyword,
+      bank,
+      category,
+      channel,
+      cardLast4,
+      startDate,
+      endDate,
+      sortBy,
+      sortDir,
+      page,
+    ]
   );
 
   const loadTransactions = useCallback(async () => {
@@ -249,61 +170,6 @@ export function TransactionsTab({
     }
   }
 
-  function openEditDialog(tx: TransactionRecord) {
-    setEditingTx(tx);
-    setEditMerchant(tx.merchant);
-    setEditCategory(tx.category);
-    setEditNote(tx.note ?? "");
-    setEditCnyAmount(Math.abs(tx.amount).toFixed(2));
-  }
-
-  async function handleSaveEdit() {
-    if (!editingTx) return;
-    const payload: {
-      merchant: string;
-      category: string;
-      note: string | null;
-      amount?: number;
-    } = {
-      merchant: editMerchant.trim() || editingTx.merchant,
-      category: editCategory,
-      note: editNote.trim() || null,
-    };
-
-    if (editingTx.original_currency) {
-      const parsedAmount = Number(editCnyAmount);
-      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-        toast.error("请输入大于 0 的有效实付人民币金额");
-        return;
-      }
-      if (Math.abs(parsedAmount - Math.abs(editingTx.amount)) >= 0.005) {
-        payload.amount = Math.round(parsedAmount * 100) / 100;
-      }
-    }
-
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/transactions/${editingTx.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        toast.error(data?.error || "保存交易修改失败，请重试");
-        return;
-      }
-      setEditingTx(null);
-      toast.success("交易明细已更新");
-      await loadTransactions();
-      onDataMutated();
-    } catch {
-      toast.error("保存请求失败，请检查网络连接");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function handleConfirmDelete() {
     if (!deletingTx || deleting) return;
     setDeleting(true);
@@ -347,17 +213,12 @@ export function TransactionsTab({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const exportUrl = `/api/transactions/export?${buildQueryString(false)}`;
 
-  const groupedByDate = useMemo(() => {
-    const groups: Array<{
-      date: string;
-      items: TransactionRecord[];
-      daySpend: number;
-    }> = [];
+  const groupedByDate = useMemo<TransactionDateGroup[]>(() => {
+    const groups: TransactionDateGroup[] = [];
     for (const tx of items) {
-      const delta =
-        isCreditTx(tx.trans_type) || tx.amount < 0
-          ? -Math.abs(tx.amount)
-          : tx.amount;
+      const delta = isCreditTransaction(tx.trans_type, tx.amount)
+        ? -Math.abs(tx.amount)
+        : tx.amount;
       const last = groups[groups.length - 1];
       if (last && last.date === tx.trans_date) {
         last.items.push(tx);
@@ -368,54 +229,6 @@ export function TransactionsTab({
     }
     return groups;
   }, [items]);
-
-  function renderMobileTxRow(tx: TransactionRecord) {
-    const isRefund = isCreditTx(tx.trans_type);
-    const isEstimated =
-      Boolean(tx.original_currency) && tx.fx_source === "estimated";
-    return (
-      <button
-        key={tx.id}
-        type="button"
-        onClick={() => openEditDialog(tx)}
-        className="w-full cursor-pointer px-3.5 py-3 text-left transition-colors active:bg-secondary/60"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">
-            {tx.merchant}
-          </span>
-          <div className="shrink-0 text-right">
-            <span
-              className={`font-serif text-[17px] leading-snug font-medium tabular-nums ${
-                isRefund ? "text-sage" : "text-foreground"
-              }`}
-            >
-              {isRefund ? "+" : "-"}
-              {isEstimated ? "≈ " : ""}¥{Math.abs(tx.amount).toFixed(2)}
-            </span>
-            {tx.original_currency && tx.original_amount != null && (
-              <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {tx.original_currency} {tx.original_amount.toFixed(2)}
-              </div>
-            )}
-          </div>
-        </div>
-        <p className="mt-1 truncate text-xs text-muted-foreground tabular-nums">
-          {BANK_SHORT_LABELS[tx.bank] ?? "招行"} ·{" "}
-          {sortBy === "trans_date"
-            ? tx.trans_time || tx.trans_date
-            : `${tx.trans_date}${tx.trans_time ? ` ${tx.trans_time}` : ""}`}{" "}
-          · {tx.category} · {tx.channel || "直接消费"}
-          {tx.card_last4 ? ` · 尾号${tx.card_last4}` : ""}
-        </p>
-        {tx.note && (
-          <p className="mt-1 truncate text-xs text-muted-foreground/90">
-            备注：{tx.note}
-          </p>
-        )}
-      </button>
-    );
-  }
 
   return (
     <div className="space-y-4 sm:space-y-8">
@@ -431,17 +244,19 @@ export function TransactionsTab({
               <div className="min-w-0">
                 <p className="truncate text-xs text-muted-foreground sm:text-sm">
                   <span className="sm:hidden">
-                    共 <span className="font-medium text-foreground">{total}</span> 笔 ·{" "}
+                    共{" "}
+                    <span className="font-medium text-foreground">{total}</span>{" "}
+                    笔 ·{" "}
                   </span>
                   <span className="hidden sm:inline">
-                    共 <span className="font-medium text-foreground">{total}</span> 笔记录，合计{" "}
+                    共{" "}
+                    <span className="font-medium text-foreground">{total}</span>{" "}
+                    笔记录，合计{" "}
                   </span>
                   <span className="font-medium text-brand-deep tabular-nums">
                     <AnimatedNumber
                       value={totalAmount}
-                      format={(n) =>
-                        `¥${n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                      }
+                      format={(n) => `¥${formatMoney(n)}`}
                     />
                   </span>
                 </p>
@@ -500,7 +315,6 @@ export function TransactionsTab({
                 />
               </div>
 
-              {/* Collapsible on mobile, always inline on md+ */}
               <CollapsibleContent
                 forceMount
                 className="grid grid-cols-2 gap-3 data-[state=closed]:hidden md:col-span-4 md:grid md:grid-cols-4 md:data-[state=closed]:grid"
@@ -699,519 +513,54 @@ export function TransactionsTab({
               </div>
             )}
 
-          {/* Mobile Date-Grouped Card List (< md) */}
-          <div
-            className={`space-y-3 transition-opacity duration-150 md:hidden ${
-              loading && items.length > 0 ? "opacity-65" : "opacity-100"
-            }`}
-          >
-            {loading && items.length === 0 ? (
-              <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
-                {Array.from({ length: 6 }).map((_, idx) => (
-                  <div key={idx} className="space-y-2 p-3.5">
-                    <div className="flex items-start justify-between gap-3">
-                      <Skeleton className="h-4 w-40" />
-                      <Skeleton className="h-5 w-16" />
-                    </div>
-                    <Skeleton className="h-3 w-48" />
-                  </div>
-                ))}
-              </div>
-            ) : items.length === 0 ? (
-              <div className="overflow-hidden rounded-2xl border border-border/80 bg-card">
-                <Empty className="border-0 py-8">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <ReceiptText />
-                    </EmptyMedia>
-                    <EmptyTitle className="text-base">
-                      暂无符合条件的消费记录
-                    </EmptyTitle>
-                  </EmptyHeader>
-                </Empty>
-              </div>
-            ) : sortBy === "trans_date" ? (
-              groupedByDate.map((group) => (
-                <div key={group.date} className="space-y-1">
-                  <div className="flex items-center justify-between px-1 pt-1 text-xs text-muted-foreground tabular-nums">
-                    <span className="font-medium">{group.date}</span>
-                    <span>
-                      {group.items.length} 笔 ·{" "}
-                      {group.daySpend < 0 ? "-" : ""}¥
-                      {Math.abs(group.daySpend).toLocaleString("zh-CN", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </span>
-                  </div>
-                  <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
-                    {group.items.map((tx) => renderMobileTxRow(tx))}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
-                {items.map((tx) => renderMobileTxRow(tx))}
-              </div>
+            <TransactionsTable
+              items={items}
+              groupedByDate={groupedByDate}
+              loading={loading}
+              sortBy={sortBy}
+              onToggleSort={toggleSort}
+              onQuickCategoryChange={(txId, cat) =>
+                void handleQuickCategoryChange(txId, cat)
+              }
+              onEdit={setEditingTx}
+              onDelete={setDeletingTx}
+            />
+
+            {total > pageSize && (
+              <TransactionsPagination
+                page={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+              />
             )}
-          </div>
-
-          {/* Desktop Table (>= md) */}
-          <div
-            className={`hidden overflow-hidden rounded-xl border border-border bg-card transition-opacity duration-150 md:block ${
-              loading && items.length > 0 ? "opacity-65" : "opacity-100"
-            }`}
-          >
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => toggleSort("trans_date")}
-                      className="-ml-2 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
-                    >
-                      交易时间
-                      <ArrowUpDown className="size-3.5" />
-                    </Button>
-                  </TableHead>
-                  <TableHead>商户 / 原始描述</TableHead>
-                  <TableHead>支付渠道</TableHead>
-                  <TableHead>卡尾号</TableHead>
-                  <TableHead>消费分类</TableHead>
-                  <TableHead className="text-right">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => toggleSort("amount")}
-                      className="-mr-2 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
-                    >
-                      金额
-                      <ArrowUpDown className="size-3.5" />
-                    </Button>
-                  </TableHead>
-                  <TableHead className="text-right">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading && items.length === 0 ? (
-                  Array.from({ length: 6 }).map((_, idx) => (
-                    <TableRow key={idx}>
-                      <TableCell>
-                        <div className="space-y-1.5">
-                          <Skeleton className="h-4 w-20" />
-                          <Skeleton className="h-3 w-12" />
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="space-y-1.5">
-                          <Skeleton className="h-4 w-40" />
-                          <Skeleton className="h-3 w-52" />
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Skeleton className="h-5 w-16 rounded-full" />
-                      </TableCell>
-                      <TableCell>
-                        <Skeleton className="h-3.5 w-14" />
-                      </TableCell>
-                      <TableCell>
-                        <Skeleton className="h-7 w-24 rounded-lg" />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Skeleton className="ml-auto h-4 w-16" />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Skeleton className="ml-auto h-7 w-14" />
-                      </TableCell>
-                    </TableRow>
-                  ))
-                ) : items.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="p-4">
-                      <Empty className="border-0 py-6">
-                        <EmptyHeader>
-                          <EmptyMedia variant="icon">
-                            <ReceiptText />
-                          </EmptyMedia>
-                          <EmptyTitle className="text-base">
-                            暂无符合条件的消费记录
-                          </EmptyTitle>
-                        </EmptyHeader>
-                      </Empty>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  items.map((tx) => (
-                    <TableRow key={tx.id}>
-                      <TableCell className="text-xs tabular-nums">
-                        <div className="text-sm font-medium">{tx.trans_date}</div>
-                        <div className="text-muted-foreground">
-                          {tx.trans_time ?? "--"}
-                        </div>
-                      </TableCell>
-                      <TableCell className="max-w-[280px]">
-                        <div className="truncate font-medium">
-                          {tx.merchant}
-                        </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {tx.note ? `备注：${tx.note}` : tx.raw_description ?? ""}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" size="md">
-                          {tx.channel || "直接消费"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs tabular-nums text-muted-foreground">
-                        <span>{BANK_SHORT_LABELS[tx.bank] ?? "招行"}</span>
-                        {tx.card_last4 ? ` · ${tx.card_last4}` : ""}
-                      </TableCell>
-                      <TableCell>
-                        <Select
-                          value={tx.category}
-                          onValueChange={(val) =>
-                            handleQuickCategoryChange(tx.id, val)
-                          }
-                        >
-                          <SelectTrigger size="xs" className="w-[112px] rounded-full text-xs">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {BILL_CATEGORIES.map((c) => (
-                              <SelectItem key={c} value={c}>
-                                {c}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </TableCell>
-                      <TableCell className="text-right font-medium tabular-nums">
-                        <div
-                          className={
-                            isCreditTx(tx.trans_type)
-                              ? "text-sage"
-                              : "text-foreground"
-                          }
-                        >
-                          {isCreditTx(tx.trans_type) ? "+" : ""}
-                          {tx.original_currency && tx.fx_source === "estimated"
-                            ? "≈ "
-                            : ""}
-                          ¥{Math.abs(tx.amount).toFixed(2)}
-                        </div>
-                        {tx.original_currency && tx.original_amount != null && (
-                          <div className="font-mono text-[11px] font-normal text-muted-foreground">
-                            {tx.original_currency} {tx.original_amount.toFixed(2)}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                className="rounded-full"
-                                onClick={() => openEditDialog(tx)}
-                                aria-label="编辑商户与备注"
-                              >
-                                <Pencil className="size-3.5" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>编辑商户与备注</TooltipContent>
-                          </Tooltip>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                className="rounded-full text-muted-foreground hover:text-destructive"
-                                onClick={() => setDeletingTx(tx)}
-                                aria-label="删除记录"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>删除记录</TooltipContent>
-                          </Tooltip>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-
-          {/* Pagination */}
-          {total > pageSize && (
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span className="shrink-0 tabular-nums">
-                第 {page} / {totalPages} 页
-              </span>
-              <Pagination className="mx-0 w-auto">
-                <PaginationContent>
-                  <PaginationItem>
-                    <PaginationPrevious
-                      href="#"
-                      aria-disabled={page <= 1}
-                      tabIndex={page <= 1 ? -1 : undefined}
-                      className={`h-9 sm:h-8 ${
-                        page <= 1 ? "pointer-events-none opacity-50" : ""
-                      }`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        if (page > 1) setPage((p) => p - 1);
-                      }}
-                    />
-                  </PaginationItem>
-                  {getPageNumbers(page, totalPages).map((item, idx) =>
-                    item === "ellipsis" ? (
-                      <PaginationItem
-                        key={`ellipsis-${idx}`}
-                        className="hidden sm:list-item"
-                      >
-                        <PaginationEllipsis />
-                      </PaginationItem>
-                    ) : (
-                      <PaginationItem
-                        key={item}
-                        className="hidden sm:list-item"
-                      >
-                        <PaginationLink
-                          href="#"
-                          size="icon-sm"
-                          isActive={item === page}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            setPage(item);
-                          }}
-                        >
-                          {item}
-                        </PaginationLink>
-                      </PaginationItem>
-                    )
-                  )}
-                  <PaginationItem>
-                    <PaginationNext
-                      href="#"
-                      aria-disabled={page >= totalPages}
-                      tabIndex={page >= totalPages ? -1 : undefined}
-                      className={`h-9 sm:h-8 ${
-                        page >= totalPages ? "pointer-events-none opacity-50" : ""
-                      }`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        if (page < totalPages) setPage((p) => p + 1);
-                      }}
-                    />
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
       </Collapsible>
 
-      {/* Edit Dialog (Bottom Sheet on mobile) */}
-      <Dialog
-        open={Boolean(editingTx)}
-        onOpenChange={(open) => !open && setEditingTx(null)}
-      >
-        <DialogContent className="rounded-2xl border-border bg-card max-sm:top-auto max-sm:right-0 max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-3xl max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          <div
-            aria-hidden="true"
-            className="mx-auto -mt-2 mb-1 h-1 w-10 rounded-full bg-border sm:hidden"
-          />
-          <DialogHeader className="text-left">
-            <DialogTitle className="font-serif text-lg font-medium">
-              编辑交易明细
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              编辑交易明细
-            </DialogDescription>
-          </DialogHeader>
-          {editingTx && (
-            <div className="space-y-1 rounded-xl border border-border/70 bg-secondary/45 px-3.5 py-2.5 text-xs">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-muted-foreground tabular-nums">
-                  {BANK_SHORT_LABELS[editingTx.bank] ?? "招行"} ·{" "}
-                  {editingTx.trans_date} {editingTx.trans_time ?? ""}
-                  {editingTx.card_last4 ? ` · 尾号${editingTx.card_last4}` : ""}
-                </span>
-                <div className="text-right">
-                  <span
-                    className={`font-serif text-base font-medium tabular-nums ${
-                      isCreditTx(editingTx.trans_type)
-                        ? "text-sage"
-                        : "text-foreground"
-                    }`}
-                  >
-                    {isCreditTx(editingTx.trans_type) ? "+" : "-"}¥
-                    {Math.abs(editingTx.amount).toFixed(2)}
-                  </span>
-                  {editingTx.original_currency &&
-                    editingTx.original_amount != null && (
-                      <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                        {editingTx.original_currency}{" "}
-                        {editingTx.original_amount.toFixed(2)}
-                      </div>
-                    )}
-                </div>
-              </div>
-              <div className="truncate text-muted-foreground">
-                {editingTx.channel || "直接消费"}
-                {editingTx.raw_description
-                  ? ` · ${editingTx.raw_description}`
-                  : ""}
-              </div>
-            </div>
-          )}
-          <div className="space-y-4 py-1 sm:py-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-merchant">商户名称</Label>
-              <Input
-                id="edit-merchant"
-                value={editMerchant}
-                onChange={(e) => setEditMerchant(e.target.value)}
-                className="text-base sm:text-sm"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>消费分类</Label>
-              <Select value={editCategory} onValueChange={setEditCategory}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {BILL_CATEGORIES.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {editingTx?.original_currency && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="edit-cny-amount">实付人民币金额（元）</Label>
-                  <span className="text-[11px] text-muted-foreground">
-                    {FX_SOURCE_LABELS[editingTx.fx_source ?? "estimated"] ??
-                      "参考汇率估算"}
-                    {editingTx.exchange_rate
-                      ? ` · 1 ${editingTx.original_currency} ≈ ¥${editingTx.exchange_rate.toFixed(4)}`
-                      : ""}
-                  </span>
-                </div>
-                <Input
-                  id="edit-cny-amount"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  inputMode="decimal"
-                  value={editCnyAmount}
-                  onChange={(e) => setEditCnyAmount(e.target.value)}
-                  className="font-mono text-base sm:text-sm"
-                />
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-note">个人备注</Label>
-              <Input
-                id="edit-note"
-                value={editNote}
-                onChange={(e) => setEditNote(e.target.value)}
-                placeholder="例如：公司报销 / 朋友聚餐AA"
-                className="text-base sm:text-sm"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            {editingTx && (
-              <Button
-                type="button"
-                variant="outline"
-                className="rounded-full border-destructive/30 text-destructive hover:bg-destructive/5 hover:text-destructive sm:hidden"
-                onClick={() => {
-                  const target = editingTx;
-                  setEditingTx(null);
-                  setDeletingTx(target);
-                }}
-              >
-                <Trash2 className="size-3.5" />
-                删除此记录
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              className="rounded-full"
-              onClick={() => setEditingTx(null)}
-            >
-              取消
-            </Button>
-            <Button
-              className="rounded-full"
-              onClick={handleSaveEdit}
-              disabled={saving}
-            >
-              {saving ? (
-                <>
-                  <Spinner className="size-3.5" />
-                  保存中...
-                </>
-              ) : (
-                "保存修改"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <TransactionEditDialog
+        tx={editingTx}
+        onClose={() => setEditingTx(null)}
+        onSaved={async () => {
+          await loadTransactions();
+          onDataMutated();
+        }}
+        onRequestDelete={setDeletingTx}
+      />
 
-      {/* Delete Confirm AlertDialog */}
-      <AlertDialog
+      <ConfirmDeleteDialog
         open={Boolean(deletingTx)}
         onOpenChange={(open) => {
           if (!open && !deleting) setDeletingTx(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认删除这条消费记录？</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deletingTx
-                ? `即将删除「${deletingTx.merchant}」（¥${deletingTx.amount.toFixed(2)}，${deletingTx.trans_date}），删除后无法恢复。`
-                : "删除后无法恢复。"}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmDelete();
-              }}
-            >
-              {deleting ? (
-                <>
-                  <Spinner className="size-3.5" />
-                  删除中...
-                </>
-              ) : (
-                "确认删除"
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="确认删除这条消费记录？"
+        description={
+          deletingTx
+            ? `即将删除「${deletingTx.merchant}」（¥${Math.abs(deletingTx.amount).toFixed(2)}，${deletingTx.trans_date}），删除后无法恢复。`
+            : "删除后无法恢复。"
+        }
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

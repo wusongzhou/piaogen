@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { parsePositiveIntId, readJsonBody } from "@/lib/api/params";
 import {
   deleteFlashCapsule,
   getFlashCapsuleSummary,
@@ -29,13 +30,14 @@ export async function PATCH(
 ) {
   try {
     const { id } = await context.params;
-    const capsuleId = Number(id);
-    if (!Number.isInteger(capsuleId) || capsuleId <= 0) {
+    const capsuleId = parsePositiveIntId(id);
+    if (!capsuleId) {
       return NextResponse.json({ error: "无效的胶囊 ID" }, { status: 400 });
     }
 
-    const raw = await req.json();
-    const parsed = patchSchema.safeParse(raw);
+    const bodyRes = await readJsonBody(req);
+    if (!bodyRes.ok) return bodyRes.response;
+    const parsed = patchSchema.safeParse(bodyRes.data);
     if (!parsed.success) {
       const msg = parsed.error.issues[0]?.message || "参数格式有误";
       return NextResponse.json({ error: msg }, { status: 400 });
@@ -95,8 +97,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    const capsuleId = Number(id);
-    if (!Number.isInteger(capsuleId) || capsuleId <= 0) {
+    const capsuleId = parsePositiveIntId(id);
+    if (!capsuleId) {
       return NextResponse.json({ error: "无效的胶囊 ID" }, { status: 400 });
     }
 

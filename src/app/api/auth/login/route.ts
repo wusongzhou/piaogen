@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJsonBody } from "@/lib/api/params";
 import {
+  buildAuthCookieOptions,
   createMfaPendingToken,
   createSessionToken,
   isAuthEnabled,
@@ -31,45 +33,34 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  try {
-    const body = (await req.json()) as { password?: string };
-    const password = typeof body.password === "string" ? body.password : "";
+  const parsed = await readJsonBody<{ password?: string }>(req);
+  if (!parsed.ok) return parsed.response;
+  const password = typeof parsed.data.password === "string" ? parsed.data.password : "";
 
-    if (!verifyPassword(password)) {
-      recordFailure("login", ip);
-      return NextResponse.json({ error: "访问密码不正确" }, { status: 401 });
-    }
-
-    resetFailures("login", ip);
-
-    const secureCookie =
-      process.env.NODE_ENV === "production" &&
-      process.env.COOKIE_SECURE === "true";
-
-    if (isTotpEnabled()) {
-      const pendingToken = await createMfaPendingToken(300);
-      const res = NextResponse.json({ ok: true, require2fa: true });
-      res.cookies.set(MFA_PENDING_COOKIE_NAME, pendingToken, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: secureCookie,
-        path: "/",
-        maxAge: 300,
-      });
-      return res;
-    }
-
-    const token = await createSessionToken();
-    const res = NextResponse.json({ ok: true, require2fa: false });
-    res.cookies.set(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: secureCookie,
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7,
-    });
-    return res;
-  } catch {
-    return NextResponse.json({ error: "请求参数无效" }, { status: 400 });
+  if (!verifyPassword(password)) {
+    recordFailure("login", ip);
+    return NextResponse.json({ error: "访问密码不正确" }, { status: 401 });
   }
+
+  resetFailures("login", ip);
+
+  if (isTotpEnabled()) {
+    const pendingToken = await createMfaPendingToken(300);
+    const res = NextResponse.json({ ok: true, require2fa: true });
+    res.cookies.set(
+      MFA_PENDING_COOKIE_NAME,
+      pendingToken,
+      buildAuthCookieOptions(300)
+    );
+    return res;
+  }
+
+  const token = await createSessionToken();
+  const res = NextResponse.json({ ok: true, require2fa: false });
+  res.cookies.set(
+    SESSION_COOKIE_NAME,
+    token,
+    buildAuthCookieOptions(60 * 60 * 24 * 7)
+  );
+  return res;
 }

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJsonBody } from "@/lib/api/params";
 import {
+  buildAuthCookieOptions,
   createSessionToken,
   isAuthEnabled,
   MFA_PENDING_COOKIE_NAME,
@@ -39,47 +41,40 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  try {
-    const body = (await req.json()) as {
-      code?: string;
-      trustDevice?: boolean;
-    };
-    const code = typeof body.code === "string" ? body.code : "";
-    const trustDevice = Boolean(body.trustDevice);
+  const parsed = await readJsonBody<{
+    code?: string;
+    trustDevice?: boolean;
+  }>(req);
+  if (!parsed.ok) return parsed.response;
 
-    const check = verifyTotpOrRecovery(code);
-    if (!check.valid) {
-      recordFailure("verify-2fa", ip);
-      return NextResponse.json(
-        { error: "动态验证码或恢复码不正确" },
-        { status: 401 }
-      );
-    }
+  const code = typeof parsed.data.code === "string" ? parsed.data.code : "";
+  const trustDevice = Boolean(parsed.data.trustDevice);
 
-    resetFailures("verify-2fa", ip);
-
-    const maxAge = trustDevice ? 60 * 60 * 24 * 180 : 60 * 60 * 24 * 7;
-    const sessionToken = await createSessionToken(maxAge);
-    const secureCookie =
-      process.env.NODE_ENV === "production" &&
-      process.env.COOKIE_SECURE === "true";
-
-    const res = NextResponse.json({
-      ok: true,
-      usedRecoveryCode: check.usedRecoveryCode,
-      remainingRecoveryCodes: check.remainingRecoveryCodes,
-    });
-
-    res.cookies.delete(MFA_PENDING_COOKIE_NAME);
-    res.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: secureCookie,
-      path: "/",
-      maxAge,
-    });
-    return res;
-  } catch {
-    return NextResponse.json({ error: "请求参数无效" }, { status: 400 });
+  const check = verifyTotpOrRecovery(code);
+  if (!check.valid) {
+    recordFailure("verify-2fa", ip);
+    return NextResponse.json(
+      { error: "动态验证码或恢复码不正确" },
+      { status: 401 }
+    );
   }
+
+  resetFailures("verify-2fa", ip);
+
+  const maxAge = trustDevice ? 60 * 60 * 24 * 180 : 60 * 60 * 24 * 7;
+  const sessionToken = await createSessionToken(maxAge);
+
+  const res = NextResponse.json({
+    ok: true,
+    usedRecoveryCode: check.usedRecoveryCode,
+    remainingRecoveryCodes: check.remainingRecoveryCodes,
+  });
+
+  res.cookies.delete(MFA_PENDING_COOKIE_NAME);
+  res.cookies.set(
+    SESSION_COOKIE_NAME,
+    sessionToken,
+    buildAuthCookieOptions(maxAge)
+  );
+  return res;
 }

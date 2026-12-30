@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import cron from "node-cron";
+import { readJsonBody } from "@/lib/api/params";
 import { getCronStatus, reloadCronScheduler } from "@/lib/cron";
 import { getAiUsageOverview, getSettings, updateSettings } from "@/lib/db";
 import type { AppSettings } from "@/lib/types";
@@ -18,7 +19,9 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   try {
-    const body = (await req.json()) as Partial<AppSettings>;
+    const parsed = await readJsonBody<Partial<AppSettings>>(req);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
 
     if (
       body.cron_expression !== undefined &&

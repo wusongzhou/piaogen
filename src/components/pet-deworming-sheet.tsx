@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
   Calendar,
@@ -11,16 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -49,7 +40,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { EASE_EDITORIAL } from "@/components/motion-primitives";
-import { nowChinaDate } from "@/lib/time";
+import { nowChinaDate, shiftDateStr } from "@/lib/time";
 import type {
   PetDewormingRecord,
   PetDewormingSummary,
@@ -74,15 +65,6 @@ const BRAND_PRESETS: Record<PetDewormingType, string[]> = {
 };
 
 const CYCLE_PRESETS = [30, 60, 90];
-
-function addCalendarDays(dateStr: string, days: number): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !Number.isFinite(days)) {
-    return "--";
-  }
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + days));
-  return Number.isNaN(dt.getTime()) ? "--" : dt.toISOString().slice(0, 10);
-}
 
 function getTypeLabel(t: PetDewormingType): string {
   if (t === "external") return "体外驱虫";
@@ -171,7 +153,7 @@ export function PetDewormingSheet({
     initialSummary
   );
   const [records, setRecords] = useState<PetDewormingRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const [dewormType, setDewormType] = useState<PetDewormingType>("both");
   const [brand, setBrand] = useState("");
@@ -186,9 +168,34 @@ export function PetDewormingSheet({
     useState<PetDewormingRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const deletingRef = useRef(deleting);
+  const savedNoticeTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
-    if (!open) return;
+    deletingRef.current = deleting;
+  }, [deleting]);
+
+  useEffect(() => {
+    return () => {
+      if (savedNoticeTimerRef.current !== null) {
+        window.clearTimeout(savedNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
+    if (!open) {
+      queueMicrotask(() => {
+        if (!cancelled && !deletingRef.current) {
+          setDeletingRecord(null);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     fetch("/api/pet/deworming")
       .then((res) => res.json())
       .then((data) => {
@@ -212,7 +219,7 @@ export function PetDewormingSheet({
   }, [open, onSummaryChange]);
 
   const previewNextDate = useMemo(
-    () => addCalendarDays(dewormDate, cycleDays),
+    () => shiftDateStr(dewormDate, cycleDays) || "--",
     [dewormDate, cycleDays]
   );
 
@@ -269,7 +276,13 @@ export function PetDewormingSheet({
       setNote("");
       setSavedNotice(true);
       toast.success("已记录妞妞本次驱虫");
-      window.setTimeout(() => setSavedNotice(false), 2000);
+      if (savedNoticeTimerRef.current !== null) {
+        window.clearTimeout(savedNoticeTimerRef.current);
+      }
+      savedNoticeTimerRef.current = window.setTimeout(
+        () => setSavedNotice(false),
+        2000
+      );
     } catch {
       toast.error("网络请求失败，请稍后重试");
     } finally {
@@ -637,43 +650,20 @@ export function PetDewormingSheet({
         </div>
       </SheetContent>
 
-      <AlertDialog
-        open={Boolean(deletingRecord)}
+      <ConfirmDeleteDialog
+        open={open && Boolean(deletingRecord)}
         onOpenChange={(nextOpen) => {
           if (!nextOpen && !deleting) setDeletingRecord(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认删除这条驱虫记录？</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deletingRecord
-                ? `即将删除 ${deletingRecord.deworm_date} 的「${getTypeLabel(deletingRecord.deworm_type)}${deletingRecord.brand ? ` · ${deletingRecord.brand}` : ""}」记录，删除后无法恢复。`
-                : "删除后无法恢复。"}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmDelete();
-              }}
-            >
-              {deleting ? (
-                <>
-                  <Spinner className="size-3.5" />
-                  删除中...
-                </>
-              ) : (
-                "确认删除"
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="确认删除这条驱虫记录？"
+        description={
+          deletingRecord
+            ? `即将删除 ${deletingRecord.deworm_date} 的「${getTypeLabel(deletingRecord.deworm_type)}${deletingRecord.brand ? ` · ${deletingRecord.brand}` : ""}」记录，删除后无法恢复。`
+            : "删除后无法恢复。"
+        }
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </Sheet>
   );
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parsePositiveIntId, readJsonBody } from "@/lib/api/params";
 import { deleteTransaction, updateTransaction } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -9,18 +10,44 @@ export async function PATCH(
 ) {
   try {
     const { id } = await context.params;
-    const txId = Number(id);
-    if (!Number.isInteger(txId) || txId <= 0) {
+    const txId = parsePositiveIntId(id);
+    if (!txId) {
       return NextResponse.json({ error: "无效的交易 ID" }, { status: 400 });
     }
 
-    const body = (await req.json()) as {
+    const parsed = await readJsonBody<{
       category?: string;
       note?: string | null;
       merchant?: string;
       trans_type?: string;
       amount?: number;
-    };
+    }>(req);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
+
+    let merchant: string | undefined;
+    if (body.merchant !== undefined) {
+      merchant = String(body.merchant).trim();
+      if (!merchant) {
+        return NextResponse.json({ error: "商户名称不能为空" }, { status: 400 });
+      }
+    }
+
+    let category: string | undefined;
+    if (body.category !== undefined) {
+      category = String(body.category).trim();
+      if (!category) {
+        return NextResponse.json({ error: "消费分类不能为空" }, { status: 400 });
+      }
+    }
+
+    let transType: string | undefined;
+    if (body.trans_type !== undefined) {
+      transType = String(body.trans_type).trim();
+      if (!transType) {
+        return NextResponse.json({ error: "交易类型不能为空" }, { status: 400 });
+      }
+    }
 
     if (
       body.amount !== undefined &&
@@ -33,10 +60,10 @@ export async function PATCH(
     }
 
     const updated = updateTransaction(txId, {
-      category: body.category,
+      category,
       note: body.note,
-      merchant: body.merchant,
-      trans_type: body.trans_type,
+      merchant,
+      trans_type: transType,
       amount: body.amount !== undefined ? Number(body.amount) : undefined,
     });
 
@@ -59,8 +86,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    const txId = Number(id);
-    if (!Number.isInteger(txId) || txId <= 0) {
+    const txId = parsePositiveIntId(id);
+    if (!txId) {
       return NextResponse.json({ error: "无效的交易 ID" }, { status: 400 });
     }
 
