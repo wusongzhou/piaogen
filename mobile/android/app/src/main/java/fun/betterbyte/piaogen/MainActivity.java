@@ -2,6 +2,7 @@ package fun.betterbyte.piaogen;
 
 import android.app.DownloadManager;
 import android.content.Context;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -11,6 +12,8 @@ import android.webkit.WebView;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
@@ -20,9 +23,20 @@ public class MainActivity extends BridgeActivity {
     private static final long DOUBLE_BACK_EXIT_INTERVAL_MS = 2000L;
     private long lastBackPressedAt = 0L;
     private Toast exitToast;
+    private AppUpdater appUpdater;
+    private ActivityResultLauncher<Intent> unknownSourcesLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        unknownSourcesLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (appUpdater != null) {
+                    appUpdater.onUnknownSourcesResult();
+                }
+            }
+        );
+
         super.onCreate(savedInstanceState);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -60,6 +74,8 @@ public class MainActivity extends BridgeActivity {
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
+            appUpdater = new AppUpdater(this, webView, unknownSourcesLauncher);
+            webView.addJavascriptInterface(appUpdater, "PiaogenAndroid");
             String userAgent = webView.getSettings().getUserAgentString();
             webView.setDownloadListener((url, ua, contentDisposition, mimetype, contentLength) -> {
                 if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
@@ -119,6 +135,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (appUpdater != null) {
+            appUpdater.shutdown();
+            appUpdater = null;
+        }
         if (exitToast != null) {
             exitToast.cancel();
             exitToast = null;

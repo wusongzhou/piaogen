@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LogOut } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { AiModelsSection } from "@/components/settings/ai-models-section";
+import {
+  AppUpdateSection,
+  useIsAndroidApp,
+} from "@/components/settings/app-update-section";
 import { RulesSection } from "@/components/settings/rules-section";
 import { SecurityTotpSection } from "@/components/settings/security-totp-section";
 import { SyncSection } from "@/components/settings/sync-section";
@@ -84,6 +88,7 @@ export function SettingsTab({
   const [loadingAiLogsPage, setLoadingAiLogsPage] = useState(false);
 
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+  const isAndroidApp = useIsAndroidApp();
 
   const emailsPageRef = useRef(emailsPage);
   const emailsBankRef = useRef(emailsBank);
@@ -288,6 +293,15 @@ export function SettingsTab({
             {item.label}
           </button>
         ))}
+        {isAndroidApp && (
+          <button
+            type="button"
+            onClick={() => scrollToSection("app-update-section")}
+            className="shrink-0 cursor-pointer rounded-full border border-border/80 bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors active:scale-95 hover:text-foreground"
+          >
+            客户端更新
+          </button>
+        )}
       </div>
 
       <PageHeader
@@ -349,6 +363,8 @@ export function SettingsTab({
       />
 
       <SecurityTotpSection refreshSignal={refreshSignal} />
+
+      <AppUpdateSection />
 
       {/* Mobile Account Logout Card */}
       {env?.accessPasswordEnabled && onLogout && (

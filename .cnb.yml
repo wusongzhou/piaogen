@@ -143,13 +143,23 @@
             KEYSTORE_PATH="$(pwd)/mobile/android/release.keystore"
             trap 'rm -f "$KEYSTORE_PATH"' EXIT
 
+            TAG_CLEAN="${CNB_BRANCH#v}"
+            export PIAOGEN_VERSION_NAME="${TAG_CLEAN}"
+            export PIAOGEN_VERSION_CODE="$(echo "${TAG_CLEAN}" | awk -F'[.-]' '{printf "%d", ($1+0)*10000 + ($2+0)*100 + ($3+0)}')"
+            if [ "${PIAOGEN_VERSION_CODE}" -le 0 ] 2>/dev/null; then
+              export PIAOGEN_VERSION_CODE="1"
+            fi
+            echo "Building Android APK: versionName=${PIAOGEN_VERSION_NAME}, versionCode=${PIAOGEN_VERSION_CODE}"
+
             if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
               printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "$KEYSTORE_PATH"
               export PIAOGEN_STORE_FILE="$KEYSTORE_PATH"
               export PIAOGEN_STORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD is required}"
               export PIAOGEN_KEY_ALIAS="${ANDROID_KEY_ALIAS:?ANDROID_KEY_ALIAS is required}"
               export PIAOGEN_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:?ANDROID_KEY_PASSWORD is required}"
+              echo "Using persistent release keystore from ANDROID_KEYSTORE_BASE64"
             else
+              echo "WARNING: ANDROID_KEYSTORE_BASE64 is not set; generating ephemeral keystore (in-place upgrade will NOT work)"
               keytool -genkeypair -v \
                 -keystore "$KEYSTORE_PATH" \
                 -alias piaogen \
